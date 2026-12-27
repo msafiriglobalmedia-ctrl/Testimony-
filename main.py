@@ -801,3 +801,29 @@ def application_information():
 # ================================================
 # END OF TESTIMONY BACKEND
 # ================================================
+# ==========================================
+# TESTIMONY BACKGROUND MUSIC
+# ==========================================
+
+@app.get("/audio/ambient.mp3", include_in_schema=False)
+def testimony_background_music():
+
+    audio_path = (
+        BASE_DIR /
+        "testimony_connect_beyond_ambient.mp3"
+    )
+
+    if not audio_path.is_file():
+
+        raise HTTPException(
+            status_code=404,
+            detail="Background music not found."
+        )
+
+    return FileResponse(
+        audio_path,
+        media_type="audio/mpeg",
+        headers={
+            "Cache-Control": "public, max-age=3600"
+        }
+    )
