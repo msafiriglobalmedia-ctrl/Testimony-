@@ -1671,3 +1671,177 @@ console.log("POST DATABASE: SQLITE");
 console.log("AI COUNCIL: CONNECTED TO API");
 
 console.log("------------------------------------");
+// =====================================
+// TESTIMONY AUTHENTICATION SYSTEM
+// =====================================
+
+(() => {
+    const section = document.getElementById("authSection");
+
+    if (!section) return;
+
+    const loginForm = document.getElementById("loginForm");
+    const registerForm = document.getElementById("registerForm");
+    const accountPanel = document.getElementById("accountPanel");
+    const authStatus = document.getElementById("authStatus");
+
+    const showLogin = document.getElementById("showLogin");
+    const showRegister = document.getElementById("showRegister");
+    const logoutButton = document.getElementById("logoutButton");
+
+    function showMessage(message) {
+        authStatus.textContent = message;
+    }
+
+    async function authRequest(endpoint, method = "GET", body = null) {
+        const options = {
+            method,
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json"
+            }
+        };
+
+        if (body !== null) {
+            options.body = JSON.stringify(body);
+        }
+
+        const response = await fetch(endpoint, options);
+
+        let data = {};
+        try {
+            data = await response.json();
+        } catch {
+            data = {};
+        }
+
+        if (!response.ok) {
+            const message =
+                typeof data.detail === "string"
+                    ? data.detail
+                    : "Request failed. Please check your information.";
+
+            throw new Error(message);
+        }
+
+        return data;
+    }
+
+    function displayAccount(data) {
+        const user = data.user || data.account || data;
+
+        loginForm.hidden = true;
+        registerForm.hidden = true;
+        accountPanel.hidden = false;
+
+        document.getElementById("accountName").textContent =
+            user.display_name || user.name || user.email || "TESTIMONY User";
+
+        showMessage("Welcome to TESTIMONY.");
+    }
+
+    function displayAuthenticationForms() {
+        accountPanel.hidden = true;
+        loginForm.hidden = false;
+        registerForm.hidden = true;
+    }
+
+    showLogin.addEventListener("click", () => {
+        loginForm.hidden = false;
+        registerForm.hidden = true;
+        accountPanel.hidden = true;
+        showMessage("");
+    });
+
+    showRegister.addEventListener("click", () => {
+        loginForm.hidden = true;
+        registerForm.hidden = false;
+        accountPanel.hidden = true;
+        showMessage("");
+    });
+
+    // REGISTER
+    registerForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const display_name =
+            document.getElementById("registerName").value.trim();
+
+        const email =
+            document.getElementById("registerEmail").value.trim();
+
+        const password =
+            document.getElementById("registerPassword").value;
+
+        try {
+            showMessage("Creating your account...");
+
+            await authRequest(
+                "/api/auth/register",
+                "POST",
+                { display_name, email, password }
+            );
+
+            registerForm.reset();
+
+            displayAuthenticationForms();
+
+            showMessage("Account created. You can now login.");
+
+        } catch (error) {
+            showMessage(error.message);
+        }
+    });
+
+    // LOGIN
+    loginForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const email =
+            document.getElementById("loginEmail").value.trim();
+
+        const password =
+            document.getElementById("loginPassword").value;
+
+        try {
+            showMessage("Logging in...");
+
+            const data = await authRequest(
+                "/api/auth/login",
+                "POST",
+                { email, password }
+            );
+
+            loginForm.reset();
+            displayAccount(data);
+
+        } catch (error) {
+            showMessage(error.message);
+        }
+    });
+
+    // CHECK EXISTING SESSION
+    async function checkCurrentSession() {
+        try {
+            const data = await authRequest("/api/auth/me");
+            displayAccount(data);
+        } catch {
+            displayAuthenticationForms();
+        }
+    }
+
+    // LOGOUT
+    logoutButton.addEventListener("click", async () => {
+        try {
+            await authRequest("/api/auth/logout", "POST");
+
+            displayAuthenticationForms();
+            showMessage("You have logged out successfully.");
+
+        } catch (error) {
+            showMessage(error.message);
+        }
+    });
+
+    checkCurrentSession();
+})();
