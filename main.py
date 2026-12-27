@@ -160,10 +160,10 @@ app = FastAPI(
 class PostCreate(BaseModel):
 
     author: str = Field(
-        default="Msafiri",
-        min_length=1,
-        max_length=40
-    )
+    default="Community Member",
+    min_length=1,
+    max_length=40
+)
 
     content: str = Field(
         min_length=1,
