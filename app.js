@@ -1,118 +1,112 @@
 ```javascript
 /* =========================================================
    TESTIMONY — CONNECT BEYOND
-   Frontend Application
-   Version: 1.2.0
-   Compatible with TESTIMONY FastAPI backend v1.1.0
+   Complete Frontend Application
+   Version: 1.0.0
+   Backend: FastAPI / REST API / WebSocket
    ========================================================= */
 
 "use strict";
 
-/* -------------------- CONFIGURATION -------------------- */
+/* =========================================================
+   1. CONFIGURATION
+   ========================================================= */
 
 const CONFIG = {
-    apiBase: "",
-    websocketPath: "/ws/chat",
-    maxPostMediaSize: 25 * 1024 * 1024,
-    maxAvatarSize: 2 * 1024 * 1024,
-
-    // STUN helps establish peer connections.
-    // A TURN server is needed for reliable calls on all networks.
-    iceServers: [
+    API: "/api",
+    WS: `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/chat`,
+    REQUEST_TIMEOUT: 20000,
+    SPLASH_TIMEOUT: 3500,
+    TYPING_TIMEOUT: 900,
+    RECONNECT_DELAY: 3000,
+    STUN_SERVERS: [
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:stun1.l.google.com:19302" }
     ]
 };
 
-/* -------------------- APPLICATION STATE -------------------- */
-
 const state = {
     user: null,
-    authenticated: false,
-
     posts: [],
-    savedPosts: [],
     people: [],
     chats: [],
     messages: [],
-
-    currentChat: null,
-    currentPage: "home",
-    savedFilter: "all",
-
+    activeChat: null,
     socket: null,
     socketConnected: false,
     reconnectTimer: null,
-    reconnectAttempts: 0,
-
     typingTimer: null,
     typingUsers: new Set(),
-
-    unreadMessages: 0,
     onlineUsers: new Set(),
-
-    call: {
-        active: false,
-        incoming: false,
-        mode: "audio",
-        peer: null,
-        localStream: null,
-        remoteStream: null,
-        remoteUserId: null,
-        pendingOffer: null,
-        makingOffer: false,
-        ignoreOffer: false
-    },
-
-    toastTimer: null,
-    searchTimer: null,
-    peopleSearchTimer: null,
-    chatSearchTimer: null
+    savedFilter: "all",
+    currentPage: "home",
+    currentCall: null,
+    callMode: null,
+    localStream: null,
+    remoteStream: null,
+    peerConnection: null,
+    incomingCall: null,
+    callBusy: false,
+    loadingPosts: false,
+    loadingMessages: false
 };
-
-/* -------------------- DOM HELPERS -------------------- */
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) =>
     Array.from(root.querySelectorAll(selector));
 
-function getElement(id) {
-    return document.getElementById(id);
-}
+const byId = id => document.getElementById(id);
 
-function escapeHTML(value) {
-    return String(value ?? "").replace(/[&<>"']/g, character => ({
+const escapeHTML = value =>
+    String(value ?? "").replace(/[&<>"']/g, char => ({
         "&": "&amp;",
         "<": "&lt;",
         ">": "&gt;",
         '"': "&quot;",
-        "'": "&#039;"
-    })[character]);
-}
+        "'": "&#39;"
+    })[char]);
 
-function initials(name) {
-    const words = String(name || "T").trim().split(/\s+/);
-    return words.slice(0, 2).map(word => word[0] || "").join("").toUpperCase() || "T";
-}
+const textValue = value => String(value ?? "").trim();
 
-function getUserId(user) {
-    return user?.id ?? user?.user_id ?? user?.uid ?? null;
-}
+const getInitials = name => {
+    const words = textValue(name).split(/\s+/).filter(Boolean);
+    return words.slice(0, 2).map(word => word[0].toUpperCase()).join("") || "T";
+};
 
-function getUserName(user) {
-    return user?.display_name ||
-        user?.name ||
-        user?.username ||
-        user?.email ||
-        "Community member";
-}
+const avatarHTML = (name, url, extraClass = "") => {
+    const safeName = escapeHTML(name || "Testimony User");
+    const safeUrl = textValue(url);
 
-function getUsername(user) {
-    return user?.username || "";
-}
+    if (safeUrl) {
+        return `
+            <img
+                class="${escapeHTML(extraClass)}"
+                src="${escapeHTML(safeUrl)}"
+                alt="${safeName}"
+                loading="lazy"
+                onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"
+            >
+            <span class="avatar-fallback" style="display:none">
+                ${escapeHTML(getInitials(name))}
+            </span>
+        `;
+    }
 
-function getAvatar(user) {
-    return user?.avatar_url || user?.avatar || user?.profile_picture || "";
+    return `
+        <span class="avatar-fallback ${escapeHTML(extraClass)}">
+            ${escapeHTML(getInitials(name))}
+        </span>
+    `;
+};
+
+function normaliseArray(data, keys = []) {
+    if (Array.isArray(data)) return data;
+
+    for (const key of keys) {
+        if (Array.isArray(data?.[key])) return data[key];
+    }
+
+    return [];
 }
 
 function formatDate(value) {
@@ -122,650 +116,931 @@ function formatDate(value) {
     if (Number.isNaN(date.getTime())) return "";
 
     return date.toLocaleString([], {
-        day: "numeric",
         month: "short",
+        day: "numeric",
         hour: "2-digit",
         minute: "2-digit"
     });
 }
 
-function formatTime(value) {
-    if (!value) return "";
-
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
-
-    return date.toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit"
-    });
-}
-
-function showToast(message) {
-    const toast = getElement("toast");
-    if (!toast) return;
+function showToast(message, type = "info") {
+    const toast = byId("toast");
+    if (!toast) {
+        console.log(`[${type}] ${message}`);
+        return;
+    }
 
     toast.textContent = message;
-    toast.classList.add("show");
+    toast.className = `toast show ${type}`;
 
-    clearTimeout(state.toastTimer);
-
-    state.toastTimer = setTimeout(() => {
+    clearTimeout(showToast.timer);
+    showToast.timer = setTimeout(() => {
         toast.classList.remove("show");
-    }, 3000);
+    }, 3500);
 }
 
-function setStatus(id, message, isError = false) {
-    const element = getElement(id);
+function setStatus(element, message, type = "info") {
     if (!element) return;
 
     element.textContent = message;
-    element.style.color = isError
-        ? "var(--danger)"
-        : "var(--success)";
+    element.dataset.type = type;
+    element.classList.remove("success", "error", "info");
+    element.classList.add(type);
 }
 
-function setButtonLoading(button, loading, text = "Please wait...") {
+function setButtonLoading(button, loading, loadingText = "Please wait...") {
     if (!button) return;
 
     if (loading) {
-        button.dataset.originalText = button.innerHTML;
+        button.dataset.originalText = button.textContent;
         button.disabled = true;
-        button.textContent = text;
+        button.textContent = loadingText;
     } else {
         button.disabled = false;
-
         if (button.dataset.originalText) {
-            button.innerHTML = button.dataset.originalText;
+            button.textContent = button.dataset.originalText;
             delete button.dataset.originalText;
         }
     }
 }
 
-function normalizeList(data, possibleKeys = []) {
-    if (Array.isArray(data)) return data;
-
-    for (const key of possibleKeys) {
-        if (Array.isArray(data?.[key])) return data[key];
-    }
-
-    return [];
-}
-
-/* -------------------- API CLIENT -------------------- */
+/* =========================================================
+   2. API HELPER
+   ========================================================= */
 
 async function api(path, options = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(
+        () => controller.abort(),
+        CONFIG.REQUEST_TIMEOUT
+    );
+
     const headers = new Headers(options.headers || {});
-    const requestOptions = {
-        ...options,
-        headers,
-        credentials: "include"
-    };
+    let body = options.body;
 
-    if (
-        options.body &&
-        !(options.body instanceof FormData) &&
-        typeof options.body !== "string"
-    ) {
+    if (body && !(body instanceof FormData) && typeof body !== "string") {
         headers.set("Content-Type", "application/json");
-        requestOptions.body = JSON.stringify(options.body);
+        body = JSON.stringify(body);
     }
 
-    const response = await fetch(CONFIG.apiBase + path, requestOptions);
+    try {
+        const response = await fetch(`${CONFIG.API}${path}`, {
+            ...options,
+            headers,
+            body,
+            credentials: "include",
+            signal: controller.signal
+        });
 
-    let data = {};
+        const contentType = response.headers.get("content-type") || "";
+        let result = {};
 
-    const contentType = response.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+            result = await response.json();
+        } else {
+            result = { detail: await response.text() };
+        }
 
-    if (contentType.includes("application/json")) {
-        data = await response.json().catch(() => ({}));
-    } else {
-        data = await response.text().catch(() => "");
+        if (!response.ok) {
+            const message =
+                result.detail ||
+                result.message ||
+                result.error ||
+                `Request failed (${response.status})`;
+
+            throw new Error(
+                typeof message === "string" ? message : JSON.stringify(message)
+            );
+        }
+
+        return result;
+    } catch (error) {
+        if (error.name === "AbortError") {
+            throw new Error("The request took too long. Please try again.");
+        }
+
+        throw error;
+    } finally {
+        clearTimeout(timeout);
     }
-
-    if (!response.ok) {
-        const message =
-            data?.detail ||
-            data?.message ||
-            data?.error ||
-            (typeof data === "string" ? data : "") ||
-            `Request failed (${response.status})`;
-
-        throw new Error(message);
-    }
-
-    return data;
 }
 
-/* -------------------- THEME -------------------- */
+/* =========================================================
+   3. SPLASH SCREEN
+   ========================================================= */
 
-function initializeTheme() {
-    const savedTheme = localStorage.getItem("testimony_theme");
+function hideSplash() {
+    const splash = byId("splashScreen");
+    if (!splash || splash.dataset.closed === "true") return;
+
+    splash.dataset.closed = "true";
+    splash.classList.add("hidden");
+    splash.style.opacity = "0";
+    splash.style.pointerEvents = "none";
+
+    setTimeout(() => {
+        splash.style.display = "none";
+    }, 450);
+}
+
+function initialiseSplash() {
+    const splash = byId("splashScreen");
+
+    if (!splash) return;
+
+    // Do not let a slow logo or image block the application.
+    setTimeout(hideSplash, CONFIG.SPLASH_TIMEOUT);
+
+    if (document.readyState === "complete") {
+        setTimeout(hideSplash, 250);
+    } else {
+        window.addEventListener("load", hideSplash, { once: true });
+    }
+
+    // Safety fallback for unexpected loading problems.
+    window.addEventListener("error", () => {
+        setTimeout(hideSplash, 500);
+    }, { once: true });
+}
+
+/* =========================================================
+   4. THEME
+   ========================================================= */
+
+function initialiseTheme() {
+    const savedTheme = localStorage.getItem("testimony-theme");
     const theme = savedTheme === "light" ? "light" : "dark";
 
     document.documentElement.dataset.theme = theme;
-    updateThemeButton();
+    document.body.classList.toggle("light-theme", theme === "light");
+    document.body.classList.toggle("dark-theme", theme === "dark");
+
+    updateThemeIcon();
 }
 
-function updateThemeButton() {
-    const theme = document.documentElement.dataset.theme;
-    const icon = getElement("themeIcon");
-    const button = getElement("themeToggle");
+function updateThemeIcon() {
+    const icon = byId("themeIcon");
+    if (!icon) return;
 
-    if (icon) icon.textContent = theme === "dark" ? "☀" : "☾";
-
-    if (button) {
-        button.setAttribute(
-            "aria-pressed",
-            theme === "dark" ? "true" : "false"
-        );
-    }
+    const light = document.documentElement.dataset.theme === "light";
+    icon.textContent = light ? "☀" : "☾";
 }
 
 function toggleTheme() {
-    const current = document.documentElement.dataset.theme;
+    const current = document.documentElement.dataset.theme || "dark";
     const next = current === "dark" ? "light" : "dark";
 
     document.documentElement.dataset.theme = next;
-    localStorage.setItem("testimony_theme", next);
+    document.body.classList.toggle("light-theme", next === "light");
+    document.body.classList.toggle("dark-theme", next === "dark");
 
-    updateThemeButton();
+    localStorage.setItem("testimony-theme", next);
+    updateThemeIcon();
 }
 
-/* -------------------- SPLASH SCREEN -------------------- */
+/* =========================================================
+   5. BACKGROUND MUSIC
+   ========================================================= */
 
-function initializeSplash() {
-    const splash = getElement("splashScreen");
-    if (!splash) return;
-
-    window.addEventListener("load", () => {
-        setTimeout(() => {
-            splash.classList.add("splash-hidden");
-        }, 900);
-    });
-
-    setTimeout(() => {
-        splash.classList.add("splash-hidden");
-    }, 3500);
-}
-
-/* -------------------- BACKGROUND MUSIC -------------------- */
-
-function initializeMusic() {
-    const music = getElement("backgroundMusic");
-    const button = getElement("musicToggle");
+function initialiseMusic() {
+    const music = byId("backgroundMusic");
+    const button = byId("musicToggle");
 
     if (!music || !button) return;
 
     music.volume = 0.25;
 
-    const saved = localStorage.getItem("testimony_music");
-
-    if (saved === "on") {
-        button.setAttribute("aria-label", "Disable background music");
-        button.classList.add("music-active");
-    }
-
     button.addEventListener("click", async () => {
-        if (music.paused) {
-            try {
+        try {
+            if (music.paused) {
                 await music.play();
-
-                localStorage.setItem("testimony_music", "on");
-                button.textContent = "♫";
-                button.setAttribute("aria-label", "Disable background music");
-                button.classList.add("music-active");
-
-                showToast("Background music enabled.");
-            } catch (error) {
-                showToast("Music could not start. Try again.");
+                button.classList.add("playing");
+                button.setAttribute("aria-label", "Pause background music");
+            } else {
+                music.pause();
+                button.classList.remove("playing");
+                button.setAttribute("aria-label", "Play background music");
             }
-        } else {
-            music.pause();
-
-            localStorage.setItem("testimony_music", "off");
-            button.textContent = "♫";
-            button.setAttribute("aria-label", "Enable background music");
-            button.classList.remove("music-active");
-
-            showToast("Background music paused.");
+        } catch (error) {
+            showToast("Music could not start. Check the audio file.", "error");
         }
+    });
+
+    music.addEventListener("ended", () => {
+        button.classList.remove("playing");
     });
 }
 
-/* -------------------- NAVIGATION -------------------- */
+/* =========================================================
+   6. NAVIGATION
+   ========================================================= */
 
-function navigateTo(page) {
-    const target = getElement(`page-${page}`);
-    if (!target) return;
+function showPage(pageName) {
+    if (!pageName) return;
 
-    state.currentPage = page;
+    state.currentPage = pageName;
 
-    $$(".page").forEach(section => {
-        section.classList.toggle("active", section === target);
+    const pageSelectors = [
+        "[data-page-section]",
+        ".page-section",
+        ".app-page"
+    ];
+
+    const pageElements = new Set();
+    pageSelectors.forEach(selector => {
+        $$(selector).forEach(element => pageElements.add(element));
+    });
+
+    pageElements.forEach(element => {
+        const name =
+            element.dataset.pageSection ||
+            element.dataset.page ||
+            element.id.replace(/^page-/, "");
+
+        const active = name === pageName;
+
+        element.hidden = !active;
+        element.classList.toggle("active", active);
     });
 
     $$("[data-page]").forEach(button => {
+        const active = button.dataset.page === pageName;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-current", active ? "page" : "false");
+    });
+
+    $$("[data-module]").forEach(button => {
         button.classList.toggle(
             "active",
-            button.dataset.page === page
+            button.dataset.module === pageName
         );
     });
 
-    if (page === "chats") {
-        loadChats();
+    $$("[data-discovery]").forEach(button => {
+        button.classList.toggle(
+            "active",
+            button.dataset.discovery === pageName
+        );
+    });
+
+    const floatingCreate = byId("floatingCreate");
+    if (floatingCreate) {
+        floatingCreate.hidden = pageName !== "home";
     }
 
-    if (page === "profile" && state.authenticated) {
-        loadProfile();
-        loadSavedPosts();
-        loadMyPosts();
-    }
-
-    if (page === "home") {
-        loadPosts();
-    }
+    if (pageName === "home") loadPosts();
+    if (pageName === "discovery") loadPeople();
+    if (pageName === "chats") loadChats();
+    if (pageName === "profile") loadProfile();
 
     window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function initializeNavigation() {
+function initialiseNavigation() {
     $$("[data-page]").forEach(button => {
         button.addEventListener("click", () => {
-            navigateTo(button.dataset.page);
+            showPage(button.dataset.page);
         });
     });
 
-    getElement("floatingCreate")?.addEventListener("click", () => {
-        navigateTo("home");
-
-        setTimeout(() => {
-            getElement("postText")?.focus();
-        }, 250);
+    $$("[data-module]").forEach(button => {
+        button.addEventListener("click", () => {
+            showPage(button.dataset.module);
+        });
     });
 
-    getElement("accountButton")?.addEventListener("click", () => {
-        if (state.authenticated) {
-            navigateTo("profile");
-        } else {
-            openAuthModal("login");
-        }
+    $$("[data-discovery]").forEach(button => {
+        button.addEventListener("click", () => {
+            showPage(button.dataset.discovery);
+        });
     });
 
-    getElement("themeToggle")?.addEventListener("click", toggleTheme);
+    byId("floatingCreate")?.addEventListener("click", () => {
+        showPage("home");
+        byId("postText")?.focus();
+    });
 }
 
-/* -------------------- AUTHENTICATION MODAL -------------------- */
+/* =========================================================
+   7. AUTHENTICATION
+   ========================================================= */
 
-function openAuthModal(mode = "login") {
-    const modal = getElement("authModal");
-    if (!modal) return;
-
-    modal.hidden = false;
-    switchAuthMode(mode);
+function openAuthModal() {
+    const modal = byId("authModal");
+    if (modal) modal.hidden = false;
 }
 
 function closeAuthModal() {
-    const modal = getElement("authModal");
+    const modal = byId("authModal");
     if (modal) modal.hidden = true;
 }
 
-function switchAuthMode(mode) {
-    const loginForm = getElement("loginForm");
-    const registerForm = getElement("registerForm");
+function showAuthForm(type) {
+    const login = byId("loginForm");
+    const register = byId("registerForm");
 
-    if (!loginForm || !registerForm) return;
+    if (login) login.hidden = type !== "login";
+    if (register) register.hidden = type !== "register";
 
-    const login = mode === "login";
-
-    loginForm.hidden = !login;
-    registerForm.hidden = login;
-
-    getElement("showLogin")?.classList.toggle("active", login);
-    getElement("showRegister")?.classList.toggle("active", !login);
-
-    setStatus("authStatus", "");
+    byId("showLogin")?.classList.toggle("active", type === "login");
+    byId("showRegister")?.classList.toggle("active", type === "register");
 }
 
-function initializeAuthModal() {
-    getElement("closeAuthModal")?.addEventListener(
-        "click",
-        closeAuthModal
-    );
+function updateAuthenticationUI() {
+    const accountLabel = byId("accountButtonLabel");
 
-    getElement("showLogin")?.addEventListener("click", () => {
-        switchAuthMode("login");
-    });
+    if (accountLabel) {
+        accountLabel.textContent = state.user
+            ? state.user.display_name || state.user.name || "My account"
+            : "Sign in";
+    }
 
-    getElement("showRegister")?.addEventListener("click", () => {
-        switchAuthMode("register");
-    });
+    const profileName = byId("profileName");
+    const profileUsername = byId("profileUsername");
 
-    getElement("authModal")?.addEventListener("click", event => {
-        if (event.target.id === "authModal") {
-            closeAuthModal();
+    if (profileName && state.user) {
+        profileName.textContent =
+            state.user.display_name || state.user.name || "Testimony User";
+    }
+
+    if (profileUsername && state.user) {
+        profileUsername.textContent = state.user.username
+            ? `@${state.user.username}`
+            : "";
+    }
+
+    const profileBio = byId("profileBio");
+    if (profileBio && state.user) {
+        profileBio.textContent = state.user.bio || "";
+    }
+
+    const avatar = byId("profileAvatar");
+    if (avatar && state.user?.avatar_url) {
+        avatar.src = state.user.avatar_url;
+    }
+}
+
+async function loadCurrentUser() {
+    try {
+        const data = await api("/auth/me");
+        state.user = data.user || data.profile || data;
+        updateAuthenticationUI();
+        closeAuthModal();
+        connectWebSocket();
+        return state.user;
+    } catch {
+        state.user = null;
+        updateAuthenticationUI();
+        return null;
+    }
+}
+
+async function submitAuth(form, type) {
+    const button = $("button[type='submit']", form);
+    const status = byId("authStatus");
+
+    setButtonLoading(button, true, "Please wait...");
+    setStatus(status, "Connecting to TESTIMONY...", "info");
+
+    try {
+        let payload;
+
+        if (type === "register") {
+            payload = {
+                name: textValue(byId("registerName")?.value),
+                display_name: textValue(byId("registerName")?.value),
+                email: textValue(byId("registerEmail")?.value),
+                password: byId("registerPassword")?.value || ""
+            };
+        } else {
+            payload = {
+                email: textValue(byId("loginEmail")?.value),
+                password: byId("loginPassword")?.value || ""
+            };
         }
-    });
 
-    getElement("loginForm")?.addEventListener("submit", loginUser);
-    getElement("registerForm")?.addEventListener("submit", registerUser);
-
-    getElement("logoutButton")?.addEventListener("click", logoutUser);
-}
-
-async function loginUser(event) {
-    event.preventDefault();
-
-    const button = $("button[type='submit']", event.currentTarget);
-
-    const email = getElement("loginEmail")?.value.trim();
-    const password = getElement("loginPassword")?.value;
-
-    if (!email || !password) {
-        setStatus("authStatus", "Enter your email and password.", true);
-        return;
-    }
-
-    setButtonLoading(button, true, "Signing in...");
-
-    try {
-        const result = await api("/api/auth/login", {
+        const result = await api(`/auth/${type}`, {
             method: "POST",
-            body: { email, password }
+            body: payload
         });
 
-        state.user = result.user || result;
-        state.authenticated = true;
+        state.user = result.user || result.profile || result;
 
+        await loadCurrentUser();
+        updateAuthenticationUI();
         closeAuthModal();
-        updateAuthenticatedInterface();
 
-        await afterAuthentication();
+        setStatus(status, "Welcome to TESTIMONY!", "success");
+        showToast("You are now signed in.", "success");
 
-        showToast("Welcome back to TESTIMONY.");
+        await loadPosts();
+        await loadChats();
     } catch (error) {
-        setStatus("authStatus", error.message, true);
+        setStatus(status, error.message, "error");
     } finally {
         setButtonLoading(button, false);
     }
 }
 
-async function registerUser(event) {
-    event.preventDefault();
-
-    const button = $("button[type='submit']", event.currentTarget);
-
-    const display_name = getElement("registerName")?.value.trim();
-    const email = getElement("registerEmail")?.value.trim();
-    const password = getElement("registerPassword")?.value;
-
-    if (!display_name || !email || !password) {
-        setStatus("authStatus", "Complete all required fields.", true);
-        return;
-    }
-
-    if (password.length < 8) {
-        setStatus("authStatus", "Password must contain at least 8 characters.", true);
-        return;
-    }
-
-    setButtonLoading(button, true, "Creating account...");
-
+async function logout() {
     try {
-        const result = await api("/api/auth/register", {
-            method: "POST",
-            body: { display_name, email, password }
-        });
-
-        state.user = result.user || result;
-        state.authenticated = true;
-
-        closeAuthModal();
-        updateAuthenticatedInterface();
-
-        await afterAuthentication();
-
-        showToast("Your TESTIMONY account is ready.");
-    } catch (error) {
-        setStatus("authStatus", error.message, true);
-    } finally {
-        setButtonLoading(button, false);
-    }
-}
-
-async function logoutUser() {
-    try {
-        await api("/api/auth/logout", {
-            method: "POST"
-        });
+        await api("/auth/logout", { method: "POST" });
     } catch (error) {
         console.warn("Logout request:", error.message);
     }
 
-    disconnectChatSocket();
-    await endCall(false);
-
+    disconnectWebSocket();
     state.user = null;
-    state.authenticated = false;
-    state.currentChat = null;
+    state.activeChat = null;
     state.messages = [];
-    state.chats = [];
-    state.savedPosts = [];
 
-    updateAuthenticatedInterface();
-    navigateTo("home");
-
-    showToast("You have signed out.");
+    updateAuthenticationUI();
+    closeAuthModal();
+    showToast("You have signed out.", "success");
+    showPage("home");
 }
 
-async function checkAuthentication() {
-    try {
-        const result = await api("/api/auth/me");
-
-        state.user = result.user || result;
-        state.authenticated = Boolean(state.user);
-
-        if (state.authenticated) {
-            await afterAuthentication();
-        }
-    } catch (error) {
-        state.user = null;
-        state.authenticated = false;
-    }
-
-    updateAuthenticatedInterface();
-}
-
-async function afterAuthentication() {
-    updateAuthenticatedInterface();
-
-    await Promise.allSettled([
-        loadProfile(),
-        loadChats(),
-        loadSavedPosts(),
-        loadMyPosts()
-    ]);
-
-    connectChatSocket();
-}
-
-/* -------------------- AUTHENTICATED INTERFACE -------------------- */
-
-function updateAvatar(element, user) {
-    if (!element) return;
-
-    const avatar = getAvatar(user);
-    const name = getUserName(user);
-
-    if (avatar) {
-        element.innerHTML = `<img src="${escapeHTML(avatar)}" alt="${escapeHTML(name)}">`;
-    } else {
-        element.textContent = initials(name);
-    }
-}
-
-function updateAuthenticatedInterface() {
-    const user = state.user;
-    const authenticated = state.authenticated;
-
-    const accountLabel = getElement("accountButtonLabel");
-    const sidebarName = getElement("sidebarName");
-    const sidebarHandle = getElement("sidebarHandle");
-    const composerName = getElement("composerName");
-    const profileStatus = getElement("profileAccountStatus");
-
-    if (accountLabel) {
-        accountLabel.textContent = authenticated
-            ? getUserName(user)
-            : "Sign in";
-    }
-
-    if (sidebarName) {
-        sidebarName.textContent = authenticated
-            ? getUserName(user)
-            : "Welcome";
-    }
-
-    if (sidebarHandle) {
-        sidebarHandle.textContent = authenticated
-            ? (getUsername(user) ? `@${getUsername(user)}` : "TESTIMONY member")
-            : "Your community space";
-    }
-
-    if (composerName) {
-        composerName.textContent = authenticated
-            ? getUserName(user)
-            : "Community member";
-    }
-
-    if (profileStatus) {
-        profileStatus.textContent = authenticated ? "MEMBER" : "GUEST";
-    }
-
-    ["headerAvatar", "sidebarAvatar", "composerAvatar"].forEach(id => {
-        updateAvatar(getElement(id), user || {});
+function initialiseAuthentication() {
+    byId("accountButton")?.addEventListener("click", () => {
+        if (!state.user) openAuthModal();
+        else showPage("profile");
     });
 
-    if (!authenticated) {
-        updateAvatar(getElement("profileAvatar"), {});
-        updateAvatar(getElement("profileEditAvatar"), {});
-    }
+    byId("closeAuthModal")?.addEventListener("click", closeAuthModal);
+    byId("showLogin")?.addEventListener("click", () => showAuthForm("login"));
+    byId("showRegister")?.addEventListener("click", () => showAuthForm("register"));
+
+    byId("loginForm")?.addEventListener("submit", event => {
+        event.preventDefault();
+        submitAuth(event.currentTarget, "login");
+    });
+
+    byId("registerForm")?.addEventListener("submit", event => {
+        event.preventDefault();
+        submitAuth(event.currentTarget, "register");
+    });
+
+    byId("logoutButton")?.addEventListener("click", logout);
 }
 
-/* -------------------- PROFILE -------------------- */
+/* =========================================================
+   8. POSTS / HOME FEED
+   ========================================================= */
 
-async function loadProfile() {
-    if (!state.authenticated) return;
+function normalisePost(post) {
+    return {
+        ...post,
+        id: post.id ?? post.post_id,
+        content: post.content ?? post.text ?? "",
+        author: post.author || post.user || {},
+        likes_count: post.likes_count ?? post.like_count ?? 0,
+        comments_count: post.comments_count ?? post.comment_count ?? 0,
+        media_url: post.media_url || post.file_url || post.image_url || "",
+        is_liked: Boolean(post.is_liked ?? post.liked),
+        is_saved: Boolean(post.is_saved ?? post.saved)
+    };
+}
+
+function renderPost(post) {
+    const item = normalisePost(post);
+    const author = item.author || {};
+
+    const authorName =
+        author.display_name ||
+        author.name ||
+        item.author_name ||
+        "TESTIMONY User";
+
+    const authorAvatar =
+        author.avatar_url ||
+        item.author_avatar ||
+        "";
+
+    const media = item.media_url
+        ? `<div class="post-media">
+             ${/\.(mp4|webm|ogg)(\?|$)/i.test(item.media_url)
+                ? `<video controls preload="metadata" src="${escapeHTML(item.media_url)}"></video>`
+                : `<img src="${escapeHTML(item.media_url)}" alt="Post media" loading="lazy">`
+             }
+           </div>`
+        : "";
+
+    return `
+        <article class="post-card" data-post-id="${escapeHTML(item.id)}">
+            <div class="post-header">
+                <div class="post-avatar">
+                    ${avatarHTML(authorName, authorAvatar)}
+                </div>
+                <div class="post-author-info">
+                    <strong>${escapeHTML(authorName)}</strong>
+                    <small>${escapeHTML(formatDate(item.created_at))}</small>
+                </div>
+            </div>
+
+            <div class="post-content">
+                ${escapeHTML(item.content).replace(/\n/g, "<br>")}
+            </div>
+
+            ${media}
+
+            <div class="post-stats">
+                <span>${Number(item.likes_count) || 0} likes</span>
+                <span>${Number(item.comments_count) || 0} comments</span>
+            </div>
+
+            <div class="post-actions">
+                <button type="button" data-action="like"
+                    class="${item.is_liked ? "active" : ""}">
+                    ♥ Like
+                </button>
+
+                <button type="button" data-action="save"
+                    class="${item.is_saved ? "active" : ""}">
+                    ☆ Save
+                </button>
+
+                <button type="button" data-action="share">
+                    ↗ Share
+                </button>
+            </div>
+        </article>
+    `;
+}
+
+async function loadPosts() {
+    const container = byId("postsContainer");
+    if (!container || state.loadingPosts) return;
+
+    state.loadingPosts = true;
 
     try {
-        const result = await api("/api/profile/me");
-        const profile = result.user || result.profile || result;
+        const data = await api("/posts?limit=50");
+        state.posts = normaliseArray(data, ["posts", "items", "results"])
+            .map(normalisePost);
 
-        state.user = { ...state.user, ...profile };
-
-        updateAuthenticatedInterface();
-
-        const fields = {
-            profileName: getUserName(profile),
-            profileUsername: getUsername(profile)
-                ? `@${getUsername(profile)}`
-                : "",
-            profileBio: profile.bio || "Tell the community a little about yourself.",
-            profileDisplayName: profile.display_name || profile.name || "",
-            profileUsernameInput: profile.username || "",
-            profileBioInput: profile.bio || ""
-        };
-
-        Object.entries(fields).forEach(([id, value]) => {
-            const element = getElement(id);
-            if (element) element.value !== undefined
-                ? element.value = value
-                : element.textContent = value;
-        });
-
-        updateAvatar(getElement("profileAvatar"), profile);
-        updateAvatar(getElement("profileEditAvatar"), profile);
-
-        const joined = getElement("profileJoined");
-        if (joined) {
-            joined.textContent = profile.created_at
-                ? new Date(profile.created_at).getFullYear()
-                : "—";
-        }
-
-        const postCount = getElement("profilePostCount");
-        if (postCount) {
-            postCount.textContent = profile.post_count ?? state.posts.filter(
-                post => String(post.user_id) === String(getUserId(state.user))
-            ).length;
-        }
+        renderPosts();
+        renderProfilePosts();
+        renderReels();
     } catch (error) {
-        console.warn("Profile loading:", error.message);
+        container.innerHTML = `
+            <div class="empty-state">
+                <p>Unable to load posts.</p>
+                <small>${escapeHTML(error.message)}</small>
+                <button type="button" id="retryPosts">Try again</button>
+            </div>
+        `;
+
+        byId("retryPosts")?.addEventListener("click", loadPosts);
+    } finally {
+        state.loadingPosts = false;
     }
 }
 
-function initializeProfile() {
-    getElement("profileForm")?.addEventListener("submit", saveProfile);
+function renderPosts() {
+    const container = byId("postsContainer");
+    if (!container) return;
 
-    getElement("profilePictureInput")?.addEventListener(
-        "change",
-        uploadAvatar
+    if (!state.posts.length) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <h3>No posts yet</h3>
+                <p>Be the first to share something with the community.</p>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = state.posts.map(renderPost).join("");
+}
+
+async function createPost(event) {
+    event.preventDefault();
+
+    const form = byId("postForm");
+    const text = textValue(byId("postText")?.value);
+    const file = byId("postMedia")?.files?.[0];
+    const status = byId("postFormStatus");
+    const button = $("button[type='submit']", form);
+
+    if (!text && !file) {
+        setStatus(status, "Write something or select media first.", "error");
+        return;
+    }
+
+    const body = new FormData();
+    body.append("content", text);
+
+    if (file) body.append("file", file);
+
+    setButtonLoading(button, true, "Publishing...");
+
+    try {
+        await api("/posts", {
+            method: "POST",
+            body
+        });
+
+        if (byId("postText")) byId("postText").value = "";
+        if (byId("postMedia")) byId("postMedia").value = "";
+
+        const preview = byId("postMediaPreview");
+        if (preview) preview.innerHTML = "";
+
+        setStatus(status, "Your post has been published.", "success");
+        showToast("Post published successfully.", "success");
+
+        await loadPosts();
+    } catch (error) {
+        setStatus(status, error.message, "error");
+    } finally {
+        setButtonLoading(button, false);
+    }
+}
+
+async function toggleLike(postId, button) {
+    if (!state.user) {
+        openAuthModal();
+        return;
+    }
+
+    const post = state.posts.find(item => String(item.id) === String(postId));
+    if (!post) return;
+
+    const wasLiked = post.is_liked;
+
+    try {
+        if (wasLiked) {
+            await api(`/posts/${encodeURIComponent(postId)}/like`, {
+                method: "DELETE"
+            });
+        } else {
+            await api(`/posts/${encodeURIComponent(postId)}/like`, {
+                method: "POST"
+            });
+        }
+
+        post.is_liked = !wasLiked;
+        post.likes_count = Math.max(
+            0,
+            Number(post.likes_count) + (wasLiked ? -1 : 1)
+        );
+
+        button.classList.toggle("active", post.is_liked);
+        const card = button.closest(".post-card");
+        const stats = $(".post-stats", card);
+
+        if (stats) {
+            stats.firstElementChild.textContent =
+                `${post.likes_count} likes`;
+        }
+    } catch (error) {
+        showToast(error.message, "error");
+    }
+}
+
+async function toggleSave(postId, button) {
+    if (!state.user) {
+        openAuthModal();
+        return;
+    }
+
+    const post = state.posts.find(item => String(item.id) === String(postId));
+    if (!post) return;
+
+    const wasSaved = post.is_saved;
+
+    try {
+        if (wasSaved) {
+            await api(`/posts/${encodeURIComponent(postId)}/save`, {
+                method: "DELETE"
+            });
+        } else {
+            await api(`/posts/${encodeURIComponent(postId)}/save`, {
+                method: "POST"
+            });
+        }
+
+        post.is_saved = !wasSaved;
+        button.classList.toggle("active", post.is_saved);
+
+        showToast(
+            post.is_saved ? "Post saved." : "Post removed from saved items.",
+            "success"
+        );
+    } catch (error) {
+        showToast(error.message, "error");
+    }
+}
+
+async function sharePost(postId) {
+    const url = `${location.origin}${location.pathname}#post-${postId}`;
+
+    try {
+        if (navigator.share) {
+            await navigator.share({
+                title: "TESTIMONY — CONNECT BEYOND",
+                text: "Check out this post on TESTIMONY.",
+                url
+            });
+        } else if (navigator.clipboard) {
+            await navigator.clipboard.writeText(url);
+            showToast("Post link copied.", "success");
+        } else {
+            showToast(url);
+        }
+    } catch (error) {
+        if (error.name !== "AbortError") {
+            showToast("Unable to share this post.", "error");
+        }
+    }
+}
+
+function initialisePosts() {
+    byId("postForm")?.addEventListener("submit", createPost);
+
+    byId("postMedia")?.addEventListener("change", event => {
+        const file = event.target.files?.[0];
+        const preview = byId("postMediaPreview");
+
+        if (!preview) return;
+        preview.innerHTML = "";
+
+        if (!file) return;
+
+        if (!file.type.startsWith("image/") &&
+            !file.type.startsWith("video/")) {
+            showToast("Choose an image or video file.", "error");
+            event.target.value = "";
+            return;
+        }
+
+        const url = URL.createObjectURL(file);
+
+        if (file.type.startsWith("video/")) {
+            preview.innerHTML = `<video controls src="${url}"></video>`;
+        } else {
+            preview.innerHTML = `<img src="${url}" alt="Media preview">`;
+        }
+    });
+
+    byId("postsContainer")?.addEventListener("click", event => {
+        const button = event.target.closest("[data-action]");
+        if (!button) return;
+
+        const card = button.closest("[data-post-id]");
+        if (!card) return;
+
+        const postId = card.dataset.postId;
+        const action = button.dataset.action;
+
+        if (action === "like") toggleLike(postId, button);
+        if (action === "save") toggleSave(postId, button);
+        if (action === "share") sharePost(postId);
+    });
+
+    byId("feedSearch")?.addEventListener("input", event => {
+        const query = event.target.value.toLowerCase();
+
+        const filtered = state.posts.filter(post =>
+            `${post.content} ${post.author?.name || ""}`
+                .toLowerCase()
+                .includes(query)
+        );
+
+        const container = byId("postsContainer");
+        if (container) {
+            container.innerHTML = filtered.length
+                ? filtered.map(renderPost).join("")
+                : `<div class="empty-state">No matching posts found.</div>`;
+        }
+    });
+}
+
+/* =========================================================
+   9. REELS
+   ========================================================= */
+
+function renderReels() {
+    const container = byId("reelsContainer");
+    if (!container) return;
+
+    const videos = state.posts.filter(post =>
+        /\.(mp4|webm|ogg)(\?|$)/i.test(post.media_url || "")
     );
 
-    getElement("profileBioInput")?.addEventListener("input", event => {
-        const counter = getElement("bioCount");
-        if (counter) counter.textContent = event.target.value.length;
+    if (!videos.length) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <p>No videos available yet.</p>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = videos.map(post => `
+        <article class="reel-card">
+            <video controls preload="metadata"
+                src="${escapeHTML(post.media_url)}"></video>
+            <p>${escapeHTML(post.content)}</p>
+        </article>
+    `).join("");
+}
+
+/* =========================================================
+   10. PROFILE
+   ========================================================= */
+
+async function loadProfile() {
+    if (!state.user) {
+        openAuthModal();
+        return;
+    }
+
+    try {
+        const data = await api("/profile/me");
+        state.user = data.user || data.profile || data;
+        updateAuthenticationUI();
+
+        const displayName = byId("profileDisplayName");
+        const username = byId("profileUsernameInput");
+        const bio = byId("profileBioInput");
+        const joined = byId("profileJoined");
+
+        if (displayName) {
+            displayName.value =
+                state.user.display_name || state.user.name || "";
+        }
+
+        if (username) username.value = state.user.username || "";
+        if (bio) bio.value = state.user.bio || "";
+
+        if (joined) {
+            joined.textContent = state.user.created_at
+                ? `Joined ${formatDate(state.user.created_at)}`
+                : "";
+        }
+
+        const avatar = byId("profileAvatar");
+        if (avatar && state.user.avatar_url) {
+            avatar.src = state.user.avatar_url;
+        }
+
+        renderProfilePosts();
+        await loadSavedItems();
+    } catch (error) {
+        showToast(`Profile: ${error.message}`, "error");
+    }
+}
+
+function renderProfilePosts() {
+    const container = byId("profilePostsContainer");
+    if (!container || !state.user) return;
+
+    const myId = String(state.user.id ?? state.user.user_id ?? "");
+    const myPosts = state.posts.filter(post => {
+        const author = post.author || {};
+        return String(author.id ?? author.user_id ?? post.user_id ?? "") === myId;
     });
 
-    $$("[data-saved-filter]").forEach(button => {
-        button.addEventListener("click", () => {
-            state.savedFilter = button.dataset.savedFilter;
+    const count = byId("profilePostCount");
+    if (count) count.textContent = myPosts.length;
 
-            $$("[data-saved-filter]").forEach(tab => {
-                tab.classList.toggle("active", tab === button);
-            });
-
-            renderSavedPosts();
-        });
-    });
+    container.innerHTML = myPosts.length
+        ? myPosts.map(renderPost).join("")
+        : `<div class="empty-state">You have not published any posts yet.</div>`;
 }
 
 async function saveProfile(event) {
     event.preventDefault();
 
-    if (!state.authenticated) {
-        openAuthModal();
-        return;
-    }
-
-    const button = $("button[type='submit']", event.currentTarget);
+    const form = byId("profileForm");
+    const button = $("button[type='submit']", form);
+    const status = byId("profileFormStatus");
 
     const payload = {
-        display_name: getElement("profileDisplayName")?.value.trim(),
-        username: getElement("profileUsernameInput")?.value.trim(),
-        bio: getElement("profileBioInput")?.value.trim()
+        display_name: textValue(byId("profileDisplayName")?.value),
+        username: textValue(byId("profileUsernameInput")?.value),
+        bio: textValue(byId("profileBioInput")?.value)
     };
 
     setButtonLoading(button, true, "Saving...");
 
     try {
-        const result = await api("/api/profile", {
+        const data = await api("/profile", {
             method: "PATCH",
             body: payload
         });
 
-        state.user = {
+        state.user = data.user || data.profile || {
             ...state.user,
-            ...(result.user || result.profile || result)
+            ...payload
         };
 
-        updateAuthenticatedInterface();
-        await loadProfile();
-
-        setStatus("profileFormStatus", "Profile updated successfully.");
-        showToast("Profile saved.");
+        updateAuthenticationUI();
+        setStatus(status, "Profile updated successfully.", "success");
+        showToast("Profile updated.", "success");
     } catch (error) {
-        setStatus("profileFormStatus", error.message, true);
+        setStatus(status, error.message, "error");
     } finally {
         setButtonLoading(button, false);
     }
@@ -773,1140 +1048,598 @@ async function saveProfile(event) {
 
 async function uploadAvatar(event) {
     const file = event.target.files?.[0];
+    const status = byId("avatarUploadStatus");
+
     if (!file) return;
 
-    if (file.size > CONFIG.maxAvatarSize) {
-        setStatus("avatarUploadStatus", "Image must be 2 MB or smaller.", true);
-        event.target.value = "";
-        return;
-    }
-
     if (!file.type.startsWith("image/")) {
-        setStatus("avatarUploadStatus", "Choose an image file.", true);
+        setStatus(status, "Please select an image.", "error");
         return;
     }
 
-    const form = new FormData();
-    form.append("file", file);
+    const body = new FormData();
+    body.append("file", file);
 
     try {
-        setStatus("avatarUploadStatus", "Uploading image...");
+        setStatus(status, "Uploading profile picture...", "info");
 
-        const result = await api("/api/profile/avatar", {
+        const data = await api("/profile/avatar", {
             method: "POST",
-            body: form
+            body
         });
 
-        const updated = result.user || result.profile || result;
+        const avatarUrl =
+            data.avatar_url ||
+            data.url ||
+            data.user?.avatar_url;
 
-        state.user = { ...state.user, ...updated };
+        if (avatarUrl) {
+            state.user.avatar_url = avatarUrl;
 
-        await loadProfile();
-        updateAuthenticatedInterface();
+            const avatar = byId("profileAvatar");
+            if (avatar) avatar.src = avatarUrl;
+        }
 
-        setStatus("avatarUploadStatus", "Profile picture updated.");
+        setStatus(status, "Profile picture updated.", "success");
     } catch (error) {
-        setStatus("avatarUploadStatus", error.message, true);
-    } finally {
-        event.target.value = "";
+        setStatus(status, error.message, "error");
     }
 }
 
-/* -------------------- POSTS -------------------- */
-
-function normalizePost(post) {
-    return {
-        ...post,
-        id: post.id ?? post.post_id,
-        author: post.author || post.display_name || post.username || "Community member",
-        content: post.content || post.text || "",
-        media_url: post.media_url || post.file_url || post.attachment_url || "",
-        media_type: post.media_type || post.file_type || "",
-        likes: Number(post.likes ?? post.like_count ?? 0),
-        liked: Boolean(post.liked ?? post.is_liked ?? false),
-        saved: Boolean(post.saved ?? post.is_saved ?? false)
-    };
-}
-
-async function loadPosts() {
-    const container = getElement("postsContainer");
+async function loadSavedItems() {
+    const container = byId("savedItemsContainer");
     if (!container) return;
 
     try {
-        const result = await api("/api/posts?limit=50");
+        const data = await api(
+            `/saved?kind=${encodeURIComponent(state.savedFilter)}`
+        );
 
-        state.posts = normalizeList(result, ["posts", "items"])
-            .map(normalizePost);
+        const items = normaliseArray(data, ["items", "posts", "saved"]);
 
-        renderPosts();
-        renderReels();
+        const count = byId("profileSavedCount");
+        if (count) count.textContent = items.length;
+
+        container.innerHTML = items.length
+            ? items.map(item => renderPost(item.post || item)).join("")
+            : `<div class="empty-state">No saved items found.</div>`;
     } catch (error) {
         container.innerHTML = `
             <div class="empty-state">
-                Could not load community stories.
-                <br>${escapeHTML(error.message)}
-            </div>`;
+                ${escapeHTML(error.message)}
+            </div>
+        `;
     }
 }
 
-function createPostCard(post) {
-    const currentUserId = getUserId(state.user);
-    const ownerId = post.user_id ?? post.author_id;
-    const isOwner = currentUserId != null &&
-        ownerId != null &&
-        String(currentUserId) === String(ownerId);
+function initialiseProfile() {
+    byId("profileForm")?.addEventListener("submit", saveProfile);
 
-    const avatar = post.avatar_url || post.author_avatar || "";
-    const author = post.author || "Community member";
-    const date = formatDate(post.created_at || post.timestamp);
+    byId("profilePictureInput")?.addEventListener("change", uploadAvatar);
 
-    let media = "";
-
-    if (post.media_url) {
-        const url = escapeHTML(post.media_url);
-        const type = post.media_type || "";
-
-        if (type.startsWith("video/") ||
-            /\.(mp4|webm|mov)(\?|$)/i.test(url)) {
-            media = `<video class="post-media" src="${url}" controls playsinline preload="metadata"></video>`;
-        } else if (type.startsWith("audio/") ||
-            /\.(mp3|wav|m4a|ogg)(\?|$)/i.test(url)) {
-            media = `<audio class="post-media" src="${url}" controls preload="metadata"></audio>`;
-        } else {
-            media = `<img class="post-media" src="${url}" alt="Post media" loading="lazy">`;
-        }
-    }
-
-    return `
-        <article class="post-card" data-post-id="${escapeHTML(post.id)}">
-            <div class="post-header">
-                <div class="avatar">
-                    ${avatar
-                        ? `<img src="${escapeHTML(avatar)}" alt="">`
-                        : escapeHTML(initials(author))}
-                </div>
-
-                <div class="author-info">
-                    <h3>${escapeHTML(author)}</h3>
-                    <span>${escapeHTML(date)}</span>
-                </div>
-            </div>
-
-            <p class="post-content">${escapeHTML(post.content)}</p>
-
-            ${media}
-
-            <div class="post-actions">
-                <button class="post-action ${post.liked ? "liked" : ""}"
-                    data-action="like" data-id="${escapeHTML(post.id)}">
-                    ${post.liked ? "♥ Liked" : "♡ Like"} · ${post.likes}
-                </button>
-
-                <button class="post-action ${post.saved ? "saved" : ""}"
-                    data-action="save" data-id="${escapeHTML(post.id)}">
-                    ${post.saved ? "✓ Saved" : "☆ Save"}
-                </button>
-
-                ${isOwner ? `
-                    <button class="post-action"
-                        data-action="delete" data-id="${escapeHTML(post.id)}">
-                        Delete
-                    </button>` : ""}
-            </div>
-        </article>`;
-}
-
-function renderPosts() {
-    const container = getElement("postsContainer");
-    if (!container) return;
-
-    const query = getElement("feedSearch")?.value.trim().toLowerCase() || "";
-
-    const filtered = state.posts.filter(post => {
-        const text = `${post.content} ${post.author}`.toLowerCase();
-        return text.includes(query);
+    byId("profileBioInput")?.addEventListener("input", event => {
+        const counter = byId("bioCount");
+        if (counter) counter.textContent = event.target.value.length;
     });
 
-    if (!filtered.length) {
+    $$("[data-saved-filter]").forEach(button => {
+        button.addEventListener("click", () => {
+            state.savedFilter = button.dataset.savedFilter || "all";
+
+            $$("[data-saved-filter]").forEach(item => {
+                item.classList.toggle("active", item === button);
+            });
+
+            loadSavedItems();
+        });
+    });
+}
+
+/* =========================================================
+   11. DISCOVERY / PEOPLE
+   ========================================================= */
+
+function renderPeople(people, container) {
+    if (!container) return;
+
+    if (!people.length) {
         container.innerHTML = `
             <div class="empty-state">
-                ${query ? "No matching stories found." : "No community stories yet. Be the first to share."}
-            </div>`;
+                <p>No people found.</p>
+            </div>
+        `;
         return;
     }
 
-    container.innerHTML = filtered.map(createPostCard).join("");
-}
-
-async function publishPost(event) {
-    event.preventDefault();
-
-    if (!state.authenticated) {
-        openAuthModal();
-        return;
-    }
-
-    const text = getElement("postText")?.value.trim();
-    const file = getElement("postMedia")?.files?.[0];
-
-    if (!text && !file) {
-        setStatus("postFormStatus", "Write something or select media.", true);
-        return;
-    }
-
-    if (file && file.size > CONFIG.maxPostMediaSize) {
-        setStatus("postFormStatus", "The selected file is too large.", true);
-        return;
-    }
-
-    const button = $("button[type='submit']", event.currentTarget);
-    setButtonLoading(button, true, "Publishing...");
-
-    try {
-        const form = new FormData();
-
-        form.append("content", text || "");
-
-        if (file) {
-            form.append("file", file);
-        }
-
-        await api("/api/posts", {
-            method: "POST",
-            body: form
-        });
-
-        getElement("postText").value = "";
-        getElement("postMedia").value = "";
-        getElement("postMediaPreview").hidden = true;
-        getElement("postMediaPreview").innerHTML = "";
-
-        setStatus("postFormStatus", "Your story has been published.");
-
-        await loadPosts();
-        await loadMyPosts();
-
-        showToast("Your story is now part of the community.");
-    } catch (error) {
-        setStatus("postFormStatus", error.message, true);
-    } finally {
-        setButtonLoading(button, false);
-    }
-}
-
-async function likePost(id) {
-    if (!state.authenticated) {
-        openAuthModal();
-        return;
-    }
-
-    try {
-        await api(`/api/posts/${encodeURIComponent(id)}/like`, {
-            method: "POST"
-        });
-
-        const post = state.posts.find(item => String(item.id) === String(id));
-
-        if (post) {
-            post.liked = !post.liked;
-            post.likes += post.liked ? 1 : -1;
-        }
-
-        renderPosts();
-    } catch (error) {
-        showToast(error.message);
-    }
-}
-
-async function savePost(id) {
-    if (!state.authenticated) {
-        openAuthModal();
-        return;
-    }
-
-    const post = state.posts.find(item => String(item.id) === String(id));
-
-    try {
-        if (post?.saved) {
-            await api(`/api/posts/${encodeURIComponent(id)}/save`, {
-                method: "DELETE"
-            });
-            post.saved = false;
-            showToast("Post removed from saved items.");
-        } else {
-            await api(`/api/posts/${encodeURIComponent(id)}/save`, {
-                method: "POST"
-            });
-            if (post) post.saved = true;
-            showToast("Post saved.");
-        }
-
-        renderPosts();
-        await loadSavedPosts();
-    } catch (error) {
-        showToast(error.message);
-    }
-}
-
-async function deletePost(id) {
-    if (!confirm("Delete this post?")) return;
-
-    try {
-        await api(`/api/posts/${encodeURIComponent(id)}`, {
-            method: "DELETE"
-        });
-
-        state.posts = state.posts.filter(
-            post => String(post.id) !== String(id)
-        );
-
-        renderPosts();
-        showToast("Post deleted.");
-    } catch (error) {
-        showToast(error.message);
-    }
-}
-
-function initializePosts() {
-    getElement("postForm")?.addEventListener("submit", publishPost);
-
-    getElement("feedSearch")?.addEventListener("input", renderPosts);
-
-    getElement("postMedia")?.addEventListener("change", event => {
-        const file = event.target.files?.[0];
-        const preview = getElement("postMediaPreview");
-
-        if (!file || !preview) return;
-
-        const url = URL.createObjectURL(file);
-
-        preview.hidden = false;
-
-        if (file.type.startsWith("video/")) {
-            preview.innerHTML = `<video src="${url}" controls></video>`;
-        } else if (file.type.startsWith("audio/")) {
-            preview.innerHTML = `<audio src="${url}" controls></audio>`;
-        } else {
-            preview.innerHTML = `<img src="${url}" alt="Selected media">`;
-        }
-    });
-
-    getElement("postsContainer")?.addEventListener("click", event => {
-        const button = event.target.closest("[data-action]");
-        if (!button) return;
-
-        const { action, id } = button.dataset;
-
-        if (action === "like") likePost(id);
-        if (action === "save") savePost(id);
-        if (action === "delete") deletePost(id);
-    });
-}
-
-/* -------------------- SAVED POSTS -------------------- */
-
-async function loadSavedPosts() {
-    if (!state.authenticated) return;
-
-    try {
-        const result = await api("/api/saved?kind=all");
-
-        state.savedPosts = normalizeList(result, [
-            "posts",
-            "saved",
-            "items"
-        ]).map(normalizePost);
-
-        renderSavedPosts();
-
-        const count = getElement("profileSavedCount");
-        if (count) count.textContent = state.savedPosts.length;
-    } catch (error) {
-        console.warn("Saved posts:", error.message);
-    }
-}
-
-function renderSavedPosts() {
-    const container = getElement("savedItemsContainer");
-    if (!container) return;
-
-    let items = state.savedPosts;
-
-    if (state.savedFilter === "post") {
-        items = items.filter(item =>
-            !String(item.media_type || "").startsWith("video/")
-        );
-    }
-
-    if (state.savedFilter === "reel") {
-        items = items.filter(item =>
-            String(item.media_type || "").startsWith("video/")
-        );
-    }
-
-    if (!items.length) {
-        container.innerHTML = `<div class="empty-state">No saved items found.</div>`;
-        return;
-    }
-
-    container.innerHTML = items.map(post => `
-        <article class="saved-card">
-            <strong>${escapeHTML(post.author)}</strong>
-            <p>${escapeHTML(post.content)}</p>
-            ${post.media_url ? (
-                String(post.media_type).startsWith("video/")
-                    ? `<video src="${escapeHTML(post.media_url)}" controls playsinline></video>`
-                    : `<img class="post-media" src="${escapeHTML(post.media_url)}" alt="Saved media">`
-            ) : ""}
-            <small>${escapeHTML(formatDate(post.created_at))}</small>
-            <br>
-            <button data-unsave="${escapeHTML(post.id)}">Remove from saved</button>
-        </article>
-    `).join("");
-}
-
-async function removeSavedPost(id) {
-    try {
-        await api(`/api/posts/${encodeURIComponent(id)}/save`, {
-            method: "DELETE"
-        });
-
-        state.savedPosts = state.savedPosts.filter(
-            post => String(post.id) !== String(id)
-        );
-
-        const post = state.posts.find(
-            item => String(item.id) === String(id)
-        );
-
-        if (post) post.saved = false;
-
-        renderSavedPosts();
-        renderPosts();
-
-        showToast("Removed from saved items.");
-    } catch (error) {
-        showToast(error.message);
-    }
-}
-
-async function loadMyPosts() {
-    if (!state.authenticated) return;
-
-    const container = getElement("profilePostsContainer");
-    if (!container) return;
-
-    try {
-        const result = await api("/api/posts?limit=100");
-
-        const userId = getUserId(state.user);
-
-        const posts = normalizeList(result, ["posts", "items"])
-            .map(normalizePost)
-            .filter(post =>
-                String(post.user_id ?? post.author_id) === String(userId)
-            );
-
-        container.innerHTML = posts.length
-            ? posts.map(createPostCard).join("")
-            : `<div class="empty-state">You have not published any posts yet.</div>`;
-    } catch (error) {
-        container.innerHTML = `<div class="empty-state">Could not load your posts.</div>`;
-    }
-}
-
-/* -------------------- REELS -------------------- */
-
-function renderReels() {
-    const container = getElement("reelsContainer");
-    if (!container) return;
-
-    const videos = state.posts.filter(post =>
-        post.media_url &&
-        (
-            String(post.media_type).startsWith("video/") ||
-            /\.(mp4|webm|mov)(\?|$)/i.test(post.media_url)
-        )
-    );
-
-    if (!videos.length) {
-        container.innerHTML = `<div class="empty-state">No video posts yet.</div>`;
-        return;
-    }
-
-    container.innerHTML = videos.map(post => `
-        <article class="reel-card">
-            <video src="${escapeHTML(post.media_url)}"
-                controls playsinline preload="metadata"></video>
-            <p>${escapeHTML(post.content)}</p>
-            <small>${escapeHTML(post.author)}</small>
-        </article>
-    `).join("");
-}
-
-/* -------------------- DISCOVERY -------------------- */
-
-function openDiscoveryModule(moduleName) {
-    navigateTo("discovery");
-
-    const module = getElement(`module-${moduleName}`);
-
-    if (module) {
-        module.scrollIntoView({
-            behavior: "smooth",
-            block: "start"
-        });
-
-        module.classList.add("module-highlight");
-
-        setTimeout(() => {
-            module.classList.remove("module-highlight");
-        }, 1800);
-    }
-
-    if (moduleName === "people") {
-        loadPeople("");
-    }
-}
-
-function initializeDiscovery() {
-    $$("[data-module]").forEach(button => {
-        button.addEventListener("click", () => {
-            openDiscoveryModule(button.dataset.module);
-        });
-    });
-
-    $$("[data-discovery]").forEach(button => {
-        button.addEventListener("click", () => {
-            const module = button.dataset.discovery;
-            openDiscoveryModule(module === "ai" ? "ai" : module);
-        });
-    });
-
-    getElement("peopleSearch")?.addEventListener("input", event => {
-        clearTimeout(state.peopleSearchTimer);
-
-        state.peopleSearchTimer = setTimeout(() => {
-            loadPeople(event.target.value.trim());
-        }, 350);
-    });
-}
-
-async function loadPeople(query = "") {
-    const container = getElement("peopleResults");
-    if (!container) return;
-
-    try {
-        const result = await api(
-            `/api/discover/people?q=${encodeURIComponent(query)}`
-        );
-
-        state.people = normalizeList(result, [
-            "people",
-            "users",
-            "results"
-        ]);
-
-        renderPeople();
-    } catch (error) {
-        container.innerHTML = `<div class="empty-state">${escapeHTML(error.message)}</div>`;
-    }
-}
-
-function renderPeople() {
-    const container = getElement("peopleResults");
-    if (!container) return;
-
-    if (!state.people.length) {
-        container.innerHTML = `<div class="empty-state">No members found.</div>`;
-        return;
-    }
-
-    container.innerHTML = state.people.map(person => {
-        const id = getUserId(person);
-        const name = getUserName(person);
-        const avatar = getAvatar(person);
+    container.innerHTML = people.map(person => {
+        const id = person.id ?? person.user_id;
+        const name =
+            person.display_name ||
+            person.name ||
+            person.username ||
+            "TESTIMONY User";
 
         return `
-            <article class="person-card">
+            <article class="person-card" data-user-id="${escapeHTML(id)}">
                 <div class="person-avatar">
-                    ${avatar
-                        ? `<img src="${escapeHTML(avatar)}" alt="">`
-                        : escapeHTML(initials(name))}
+                    ${avatarHTML(name, person.avatar_url)}
                 </div>
 
                 <div class="person-info">
                     <strong>${escapeHTML(name)}</strong>
-                    <small>${person.username ? "@" + escapeHTML(person.username) : "TESTIMONY member"}</small>
+                    <small>@${escapeHTML(person.username || "user")}</small>
+                    <p>${escapeHTML(person.bio || "")}</p>
                 </div>
 
-                <button type="button" data-start-chat="${escapeHTML(id)}">
+                <button type="button" data-action="message-person">
                     Message
                 </button>
-            </article>`;
+            </article>
+        `;
     }).join("");
 }
 
-/* -------------------- GLOBAL SEARCH -------------------- */
-
-function initializeGlobalSearch() {
-    getElement("globalSearch")?.addEventListener("input", event => {
-        clearTimeout(state.searchTimer);
-
-        state.searchTimer = setTimeout(() => {
-            const query = event.target.value.trim();
-
-            if (query) {
-                navigateTo("discovery");
-
-                const peopleInput = getElement("peopleSearch");
-                if (peopleInput) peopleInput.value = query;
-
-                loadPeople(query);
-            }
-        }, 450);
-    });
-}
-
-/* -------------------- AI COUNCIL -------------------- */
-
-function initializeCouncil() {
-    getElement("councilForm")?.addEventListener(
-        "submit",
-        askCouncil
-    );
-}
-
-async function askCouncil(event) {
-    event.preventDefault();
-
-    const question = getElement("councilQuestion")?.value.trim();
-    const output = getElement("councilOutput");
-    const button = $("button[type='submit']", event.currentTarget);
-
-    if (!question) return;
-
-    setButtonLoading(button, true, "Consulting Council...");
-    setStatus("councilStatus", "The Council is considering your question.");
-
-    if (output) {
-        output.innerHTML = `<div class="empty-state">Preparing perspectives...</div>`;
-    }
+async function loadPeople(query = "") {
+    const container = byId("peopleResults");
+    if (!container) return;
 
     try {
-        const result = await api("/api/council", {
-            method: "POST",
-            body: { question }
-        });
+        const data = await api(
+            `/discover/people?q=${encodeURIComponent(query)}`
+        );
 
-        renderCouncil(result);
-
-        setStatus("councilStatus", "Council session completed.");
+        state.people = normaliseArray(data, ["people", "users", "results"]);
+        renderPeople(state.people, container);
     } catch (error) {
-        setStatus("councilStatus", error.message, true);
-
-        if (output) {
-            output.innerHTML = `<div class="empty-state">Council request failed.</div>`;
-        }
-    } finally {
-        setButtonLoading(button, false);
+        container.innerHTML = `
+            <div class="empty-state">${escapeHTML(error.message)}</div>
+        `;
     }
 }
 
-function renderCouncil(result) {
-    const output = getElement("councilOutput");
-    if (!output) return;
+function initialiseDiscovery() {
+    let timer;
 
-    const members = normalizeList(result, ["members", "responses"]);
+    byId("peopleSearch")?.addEventListener("input", event => {
+        clearTimeout(timer);
 
-    const responses = members.map(member => `
-        <article class="council-member-response">
-            <h4>${escapeHTML(member.name || member.title || member.role || "Council member")}</h4>
-            <p>${escapeHTML(member.response || member.content || member.message || member.analysis || "")}</p>
-        </article>
-    `).join("");
+        const query = event.target.value.trim();
+        timer = setTimeout(() => loadPeople(query), 350);
+    });
 
-    output.innerHTML = `
-        ${responses}
-        ${result.summary ? `
-            <article class="council-member-response">
-                <h4>COUNCIL SUMMARY</h4>
-                <p>${escapeHTML(result.summary)}</p>
-            </article>` : ""}
-    `;
+    byId("peopleResults")?.addEventListener("click", event => {
+        const button = event.target.closest("[data-action='message-person']");
+        if (!button) return;
+
+        const card = button.closest("[data-user-id]");
+        if (card) openChat(card.dataset.userId);
+    });
 }
 
 /* =========================================================
-   TESTIMONY CONNECT — CHAT SYSTEM
+   12. CHATS
    ========================================================= */
 
-/* -------------------- CHAT INITIALIZATION -------------------- */
-
-function initializeChat() {
-    getElement("chatForm")?.addEventListener("submit", sendChatMessage);
-
-    getElement("chatMessageInput")?.addEventListener("input", handleTyping);
-
-    getElement("chatSearch")?.addEventListener("input", event => {
-        clearTimeout(state.chatSearchTimer);
-
-        state.chatSearchTimer = setTimeout(() => {
-            filterChatList(event.target.value.trim());
-        }, 200);
-    });
-
-    getElement("chatPeopleSearch")?.addEventListener("input", event => {
-        clearTimeout(state.peopleSearchTimer);
-
-        state.peopleSearchTimer = setTimeout(() => {
-            searchChatPeople(event.target.value.trim());
-        }, 350);
-    });
-
-    getElement("newChatButton")?.addEventListener("click", () => {
-        getElement("chatPeopleSearch")?.focus();
-        getElement("chatPeopleSearch")?.scrollIntoView({
-            behavior: "smooth",
-            block: "center"
-        });
-    });
-
-    getElement("chatPeopleResults")?.addEventListener("click", event => {
-        const button = event.target.closest("[data-start-chat]");
-        if (!button) return;
-
-        startConversation(button.dataset.startChat);
-    });
-
-    getElement("peopleResults")?.addEventListener("click", event => {
-        const button = event.target.closest("[data-start-chat]");
-        if (!button) return;
-
-        startConversation(button.dataset.startChat);
-    });
-
-    getElement("chatList")?.addEventListener("click", event => {
-        const item = event.target.closest("[data-chat-user]");
-        if (!item) return;
-
-        openConversation(item.dataset.chatUser);
-    });
-
-    getElement("voiceCallButton")?.addEventListener("click", () => {
-        startCall("audio");
-    });
-
-    getElement("videoCallButton")?.addEventListener("click", () => {
-        startCall("video");
-    });
-
-    getElement("declineCallButton")?.addEventListener("click", () => {
-        endCall(true);
-    });
-
-    getElement("acceptCallButton")?.addEventListener("click", acceptIncomingCall);
-    getElement("muteCallButton")?.addEventListener("click", toggleCallMute);
-    getElement("cameraCallButton")?.addEventListener("click", toggleCallCamera);
-
-    getElement("chatMessages")?.addEventListener("click", event => {
-        const button = event.target.closest("[data-message-action]");
-        if (!button) return;
-    });
-}
-
-/* -------------------- CHAT LIST -------------------- */
-
-async function loadChats() {
-    const container = getElement("chatList");
-    if (!container) return;
-
-    if (!state.authenticated) {
-        container.innerHTML = `<div class="empty-state">Sign in to load your conversations.</div>`;
-        return;
-    }
-
-    try {
-        const result = await api("/api/chats");
-
-        state.chats = normalizeList(result, [
-            "chats",
-            "conversations",
-            "items"
-        ]);
-
-        renderChats();
-        updateUnreadBadge();
-    } catch (error) {
-        container.innerHTML = `<div class="empty-state">${escapeHTML(error.message)}</div>`;
-    }
+function getUserId(user) {
+    return user?.id ?? user?.user_id ?? user?.other_user_id ?? null;
 }
 
 function getChatUser(chat) {
     return chat.other_user ||
         chat.user ||
-        chat.recipient ||
-        chat.member ||
+        chat.receiver ||
+        chat.sender ||
         chat;
 }
 
-function getChatUserId(chat) {
-    const user = getChatUser(chat);
-
-    return chat.other_user_id ??
-        chat.user_id ??
-        chat.receiver_id ??
-        getUserId(user);
-}
-
-function getChatPreview(chat) {
-    return chat.last_message?.text ||
-        chat.last_message ||
-        chat.last_message_text ||
-        "Start a conversation";
-}
-
-function renderChats() {
-    const container = getElement("chatList");
+function renderChatList(chats = state.chats) {
+    const container = byId("chatList");
     if (!container) return;
 
-    if (!state.chats.length) {
-        container.innerHTML = `<div class="empty-state">No conversations yet. Find a member to start chatting.</div>`;
+    if (!chats.length) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <p>No conversations yet.</p>
+                <small>Find someone and start a conversation.</small>
+            </div>
+        `;
         return;
     }
 
-    container.innerHTML = state.chats.map(chat => {
+    container.innerHTML = chats.map(chat => {
         const user = getChatUser(chat);
-        const id = getChatUserId(chat);
-        const name = getUserName(user);
-        const avatar = getAvatar(user);
-        const online = state.onlineUsers.has(String(id)) ||
-            Boolean(user.is_online || user.online);
+        const id = getUserId(user);
+        const name =
+            user.display_name ||
+            user.name ||
+            user.username ||
+            "TESTIMONY User";
 
-        const unread = Number(chat.unread_count || 0);
+        const online = state.onlineUsers.has(String(id));
+        const unread = Number(chat.unread_count || chat.unread || 0);
 
         return `
-            <button class="chat-person-item ${String(state.currentChat?.id) === String(id) ? "active" : ""}"
-                type="button" data-chat-user="${escapeHTML(id)}">
+            <button type="button"
+                class="chat-list-item ${String(state.activeChat?.id) === String(id) ? "active" : ""}"
+                data-chat-user="${escapeHTML(id)}">
 
-                <div class="chat-person-avatar">
-                    ${avatar
-                        ? `<img src="${escapeHTML(avatar)}" alt="">`
-                        : escapeHTML(initials(name))}
-                </div>
+                <span class="chat-avatar">
+                    ${avatarHTML(name, user.avatar_url)}
+                    <i class="presence-dot ${online ? "online" : "offline"}"></i>
+                </span>
 
-                <div class="chat-person-copy">
+                <span class="chat-list-details">
                     <strong>${escapeHTML(name)}</strong>
-                    <small>${escapeHTML(getChatPreview(chat))}</small>
-                </div>
+                    <small>${escapeHTML(
+                        chat.last_message?.text ||
+                        chat.last_message ||
+                        chat.last_message_text ||
+                        "Start a conversation"
+                    )}</small>
+                </span>
 
-                ${online ? '<span class="online-dot"></span>' : ""}
-
-                ${unread ? `<small>${unread}</small>` : ""}
-            </button>`;
+                ${unread > 0
+                    ? `<span class="unread-count">${unread}</span>`
+                    : ""}
+            </button>
+        `;
     }).join("");
 }
 
-function filterChatList(query) {
-    $$(".chat-person-item", getElement("chatList")).forEach(item => {
-        const visible = item.textContent.toLowerCase().includes(query.toLowerCase());
-        item.hidden = !visible;
-    });
-}
-
-/* -------------------- SEARCH PEOPLE FOR CHAT -------------------- */
-
-async function searchChatPeople(query) {
-    const container = getElement("chatPeopleResults");
-    if (!container) return;
-
-    if (!query) {
-        container.innerHTML = "";
-        return;
-    }
-
-    if (!state.authenticated) {
-        container.innerHTML = `<div class="empty-state">Sign in to find members.</div>`;
-        return;
-    }
+async function loadChats() {
+    if (!state.user) return;
 
     try {
-        const result = await api(
-            `/api/discover/people?q=${encodeURIComponent(query)}`
+        const data = await api("/chats");
+        state.chats = normaliseArray(data, ["chats", "conversations", "items"]);
+        renderChatList();
+    } catch (error) {
+        const container = byId("chatList");
+        if (container) {
+            container.innerHTML = `
+                <div class="empty-state">
+                    ${escapeHTML(error.message)}
+                </div>
+            `;
+        }
+    }
+}
+
+function setActiveChatUI(user) {
+    const empty = byId("chatEmpty");
+    const active = byId("chatActive");
+
+    if (empty) empty.hidden = true;
+    if (active) active.hidden = false;
+
+    const name =
+        user.display_name ||
+        user.name ||
+        user.username ||
+        "TESTIMONY User";
+
+    const headerName = byId("chatHeaderName");
+    if (headerName) headerName.textContent = name;
+
+    const avatar = byId("chatHeaderAvatar");
+    if (avatar && user.avatar_url) avatar.src = user.avatar_url;
+
+    updatePresenceUI(user.id ?? user.user_id);
+}
+
+async function openChat(userId) {
+    if (!state.user) {
+        openAuthModal();
+        return;
+    }
+
+    if (!userId) return;
+
+    try {
+        let user = state.people.find(
+            person => String(getUserId(person)) === String(userId)
         );
 
-        const people = normalizeList(result, [
-            "people",
-            "users",
-            "results"
-        ]);
-
-        if (!people.length) {
-            container.innerHTML = `<div class="empty-state">No members found.</div>`;
-            return;
+        if (!user) {
+            const chat = state.chats.find(item =>
+                String(getUserId(getChatUser(item))) === String(userId)
+            );
+            user = chat ? getChatUser(chat) : null;
         }
 
-        container.innerHTML = people.map(person => {
-            const id = getUserId(person);
-            const name = getUserName(person);
-            const avatar = getAvatar(person);
+        if (!user) {
+            const data = await api(`/users/${encodeURIComponent(userId)}`);
+            user = data.user || data;
+        }
 
-            return `
-                <button class="chat-person-item"
-                    type="button"
-                    data-start-chat="${escapeHTML(id)}">
+        state.activeChat = {
+            id: userId,
+            user
+        };
 
-                    <div class="chat-person-avatar">
-                        ${avatar
-                            ? `<img src="${escapeHTML(avatar)}" alt="">`
-                            : escapeHTML(initials(name))}
-                    </div>
-
-                    <div class="chat-person-copy">
-                        <strong>${escapeHTML(name)}</strong>
-                        <small>${person.username ? "@" + escapeHTML(person.username) : "Member"}</small>
-                    </div>
-                </button>`;
-        }).join("");
+        setActiveChatUI(user);
+        renderChatList();
+        await loadMessages(userId);
+        showPage("chats");
+        connectWebSocket();
     } catch (error) {
-        container.innerHTML = `<div class="empty-state">${escapeHTML(error.message)}</div>`;
+        showToast(`Unable to open chat: ${error.message}`, "error");
     }
 }
 
-/* -------------------- OPEN CONVERSATION -------------------- */
-
-async function startConversation(userId) {
-    if (!state.authenticated) {
-        openAuthModal();
-        return;
-    }
-
-    const person = state.people.find(
-        item => String(getUserId(item)) === String(userId)
-    );
-
-    const chatPerson = state.chats.find(
-        item => String(getChatUserId(item)) === String(userId)
-    );
-
-    state.currentChat = {
-        id: userId,
-        user: person || getChatUser(chatPerson || {}) || {},
-        name: getUserName(person || getChatUser(chatPerson || {}))
-    };
-
-    await openConversation(userId);
-}
-
-async function openConversation(userId) {
-    if (!state.authenticated) {
-        openAuthModal();
-        return;
-    }
-
-    let chat = state.chats.find(
-        item => String(getChatUserId(item)) === String(userId)
-    );
-
-    let person = state.people.find(
-        item => String(getUserId(item)) === String(userId)
-    );
-
-    const user = person || getChatUser(chat || {}) || {};
-
-    state.currentChat = {
-        id: userId,
-        user,
-        name: getUserName(user)
-    };
-
-    getElement("chatEmpty").hidden = true;
-    getElement("chatActive").hidden = false;
-
-    getElement("chatHeaderName").textContent = state.currentChat.name;
-
-    const presence = getElement("chatPresence");
-    if (presence) {
-        presence.textContent = state.onlineUsers.has(String(userId))
-            ? "online"
-            : "offline";
-    }
-
-    updateAvatar(getElement("chatHeaderAvatar"), user);
-
-    renderChats();
-
-    await loadMessages(userId);
-}
-
-/* -------------------- MESSAGE HISTORY -------------------- */
-
-function normalizeMessage(message) {
+function normaliseMessage(message) {
     return {
         ...message,
         id: message.id ?? message.message_id,
-        sender_id: message.sender_id ?? message.from_user_id,
-        receiver_id: message.receiver_id ?? message.to_user_id,
+        sender_id: message.sender_id ?? message.sender?.id,
+        receiver_id: message.receiver_id ?? message.receiver?.id,
         text: message.text ?? message.content ?? "",
         created_at: message.created_at ?? message.timestamp,
         read_at: message.read_at ?? null
     };
 }
 
-async function loadMessages(userId) {
-    const container = getElement("chatMessages");
-    if (!container) return;
+function renderMessage(message) {
+    const item = normaliseMessage(message);
 
-    container.innerHTML = `<div class="empty-state">Loading messages...</div>`;
+    const mine = String(item.sender_id) ===
+        String(state.user?.id ?? state.user?.user_id);
 
-    try {
-        const result = await api(
-            `/api/messages/${encodeURIComponent(userId)}`
-        );
+    const status = mine
+        ? (item.read_at ? "Seen" : "Sent")
+        : "";
 
-        state.messages = normalizeList(result, [
-            "messages",
-            "items"
-        ]).map(normalizeMessage);
-
-        renderMessages();
-
-        if (state.socketConnected) {
-            sendSocketEvent({
-                type: "read_receipt",
-                to: userId
-            });
-        }
-
-        await loadChats();
-    } catch (error) {
-        container.innerHTML = `<div class="empty-state">${escapeHTML(error.message)}</div>`;
-    }
+    return `
+        <div class="message-row ${mine ? "mine" : "theirs"}"
+            data-message-id="${escapeHTML(item.id || "")}">
+            <div class="message-bubble">
+                <div class="message-text">
+                    ${escapeHTML(item.text).replace(/\n/g, "<br>")}
+                </div>
+                <div class="message-meta">
+                    <time>${escapeHTML(formatDate(item.created_at))}</time>
+                    ${status ? `<span class="message-read-status">${status}</span>` : ""}
+                </div>
+            </div>
+        </div>
+    `;
 }
 
-/* -------------------- MESSAGE RENDERING -------------------- */
-
-function renderMessages() {
-    const container = getElement("chatMessages");
+function scrollMessagesToBottom() {
+    const container = byId("chatMessages");
     if (!container) return;
-
-    if (!state.messages.length) {
-        container.innerHTML = `<div class="empty-state">This is the beginning of your conversation.</div>`;
-        return;
-    }
-
-    const myId = String(getUserId(state.user));
-
-    container.innerHTML = state.messages.map(message => {
-        const mine = String(message.sender_id) === myId;
-
-        const status = mine
-            ? (message.read_at ? "Seen" : "Sent")
-            : "";
-
-        return `
-            <article class="message-row ${mine ? "mine" : ""}"
-                data-message-id="${escapeHTML(message.id)}">
-
-                <p>${escapeHTML(message.text)}</p>
-
-                <small>
-                    ${escapeHTML(formatTime(message.created_at))}
-                    ${status ? " · " + status : ""}
-                </small>
-            </article>`;
-    }).join("");
 
     container.scrollTop = container.scrollHeight;
 }
 
-/* -------------------- SEND MESSAGE -------------------- */
+async function loadMessages(userId) {
+    const container = byId("chatMessages");
+    if (!container || state.loadingMessages) return;
 
-async function sendChatMessage(event) {
+    state.loadingMessages = true;
+    container.innerHTML = `<div class="loading-state">Loading messages...</div>`;
+
+    try {
+        const data = await api(`/messages/${encodeURIComponent(userId)}`);
+
+        state.messages = normaliseArray(data, ["messages", "items", "history"])
+            .map(normaliseMessage);
+
+        container.innerHTML = state.messages.length
+            ? state.messages.map(renderMessage).join("")
+            : `<div class="empty-state">No messages yet. Say hello!</div>`;
+
+        scrollMessagesToBottom();
+        updateUnreadBadge(0);
+        renderChatList();
+    } catch (error) {
+        container.innerHTML = `
+            <div class="empty-state">${escapeHTML(error.message)}</div>
+        `;
+    } finally {
+        state.loadingMessages = false;
+    }
+}
+
+async function sendMessage(event) {
     event.preventDefault();
 
-    if (!state.authenticated) {
+    if (!state.user) {
         openAuthModal();
         return;
     }
 
-    if (!state.currentChat) {
-        showToast("Choose a conversation first.");
-        return;
-    }
+    if (!state.activeChat?.id) return;
 
-    const input = getElement("chatMessageInput");
-    const text = input?.value.trim();
+    const input = byId("chatMessageInput");
+    const text = textValue(input?.value);
+    const status = byId("chatStatus");
 
     if (!text) return;
 
-    const button = $("button[type='submit']", event.currentTarget);
-    button.disabled = true;
+    const button = $("button[type='submit']", byId("chatForm"));
+    setButtonLoading(button, true, "Sending...");
 
     try {
-        const result = await api("/api/messages", {
+        const result = await api("/messages", {
             method: "POST",
             body: {
-                receiver_id: state.currentChat.id,
+                receiver_id: state.activeChat.id,
                 text
             }
         });
 
-        const message = normalizeMessage(
+        const message = normaliseMessage(
             result.message || result
         );
 
-        if (message.id != null) {
-            const exists = state.messages.some(
-                item => String(item.id) === String(message.id)
-            );
+        if (input) input.value = "";
 
-            if (!exists) {
-                state.messages.push(message);
+        if (message.text) {
+            state.messages.push(message);
+
+            const container = byId("chatMessages");
+            if (container) {
+                const empty = $(".empty-state", container);
+                if (empty) empty.remove();
+
+                container.insertAdjacentHTML(
+                    "beforeend",
+                    renderMessage(message)
+                );
             }
         } else {
-            await loadMessages(state.currentChat.id);
+            await loadMessages(state.activeChat.id);
         }
 
-        input.value = "";
-        renderMessages();
-
-        await loadChats();
+        scrollMessagesToBottom();
+        sendTyping(false);
+        setStatus(status, "", "info");
+        loadChats();
     } catch (error) {
-        showToast(error.message);
+        setStatus(status, error.message, "error");
     } finally {
-        button.disabled = false;
-        input?.focus();
+        setButtonLoading(button, false);
     }
 }
 
-/* -------------------- WEBSOCKET CONNECTION -------------------- */
+/* =========================================================
+   13. TYPING INDICATOR
+   ========================================================= */
 
-function getWebSocketURL() {
-    const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+function sendTyping(typing) {
+    if (!state.socketConnected || !state.activeChat?.id) return;
 
-    return `${protocol}//${location.host}${CONFIG.websocketPath}`;
+    sendSocket({
+        type: "typing",
+        to: state.activeChat.id,
+        typing: Boolean(typing)
+    });
 }
 
-function connectChatSocket() {
-    if (!state.authenticated || state.socket) return;
+function showTypingIndicator(userId, typing) {
+    if (!state.activeChat ||
+        String(userId) !== String(state.activeChat.id)) return;
+
+    const indicator = byId("typingIndicator");
+    if (!indicator) return;
+
+    indicator.hidden = !typing;
+    indicator.textContent = typing ? "Typing..." : "";
+}
+
+function initialiseTyping() {
+    const input = byId("chatMessageInput");
+    if (!input) return;
+
+    input.addEventListener("input", () => {
+        sendTyping(true);
+
+        clearTimeout(state.typingTimer);
+        state.typingTimer = setTimeout(() => {
+            sendTyping(false);
+        }, CONFIG.TYPING_TIMEOUT);
+    });
+
+    input.addEventListener("blur", () => sendTyping(false));
+}
+
+/* =========================================================
+   14. ONLINE / OFFLINE PRESENCE
+   ========================================================= */
+
+function updatePresenceUI(userId) {
+    const presence = byId("chatPresence");
+    if (!presence || !userId) return;
+
+    const online = state.onlineUsers.has(String(userId));
+
+    presence.textContent = online ? "Online" : "Offline";
+    presence.classList.toggle("online", online);
+    presence.classList.toggle("offline", !online);
+}
+
+function handlePresence(data) {
+    const userId = data.user_id ?? data.id;
+    if (!userId) return;
+
+    if (data.online) {
+        state.onlineUsers.add(String(userId));
+    } else {
+        state.onlineUsers.delete(String(userId));
+    }
+
+    renderChatList();
+
+    if (state.activeChat &&
+        String(state.activeChat.id) === String(userId)) {
+        updatePresenceUI(userId);
+    }
+}
+
+/* =========================================================
+   15. READ RECEIPTS
+   ========================================================= */
+
+function handleReadReceipt(data) {
+    const messageId = data.message_id ?? data.id;
+
+    state.messages.forEach(message => {
+        const matches = messageId
+            ? String(message.id) === String(messageId)
+            : String(message.receiver_id) ===
+              String(data.user_id ?? data.reader_id);
+
+        if (matches) {
+            message.read_at = data.read_at || new Date().toISOString();
+        }
+    });
+
+    const container = byId("chatMessages");
+    if (!container) return;
+
+    $$(".message-row.mine", container).forEach(row => {
+        const message = state.messages.find(
+            item => String(item.id) === String(row.dataset.messageId)
+        );
+
+        if (message?.read_at) {
+            const status = $(".message-read-status", row);
+            if (status) status.textContent = "Seen";
+        }
+    });
+}
+
+function updateUnreadBadge(count) {
+    const badge = byId("chatUnreadBadge");
+    if (!badge) return;
+
+    const number = Number(count) || 0;
+    badge.textContent = number > 99 ? "99+" : String(number);
+    badge.hidden = number <= 0;
+}
+
+/* =========================================================
+   16. WEBSOCKET CONNECTION
+   ========================================================= */
+
+function connectWebSocket() {
+    if (!state.user) return;
+
+    if (state.socket &&
+        (state.socket.readyState === WebSocket.OPEN ||
+         state.socket.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
 
     try {
-        const socket = new WebSocket(getWebSocketURL());
-
+        const socket = new WebSocket(CONFIG.WS);
         state.socket = socket;
 
         socket.addEventListener("open", () => {
             state.socketConnected = true;
-            state.reconnectAttempts = 0;
-
-            console.info("TESTIMONY Connect: WebSocket connected.");
-
-            if (state.currentChat) {
-                sendSocketEvent({
-                    type: "read_receipt",
-                    to: state.currentChat.id
-                });
-            }
+            clearTimeout(state.reconnectTimer);
+            console.info("TESTIMONY WebSocket connected.");
         });
 
         socket.addEventListener("message", event => {
@@ -1914,7 +1647,7 @@ function connectChatSocket() {
 
             try {
                 data = JSON.parse(event.data);
-            } catch (error) {
+            } catch {
                 console.warn("Invalid WebSocket event.");
                 return;
             }
@@ -1924,21 +1657,35 @@ function connectChatSocket() {
 
         socket.addEventListener("close", () => {
             state.socketConnected = false;
-            state.socket = null;
 
-            scheduleSocketReconnect();
+            if (state.user) {
+                clearTimeout(state.reconnectTimer);
+                state.reconnectTimer = setTimeout(
+                    connectWebSocket,
+                    CONFIG.RECONNECT_DELAY
+                );
+            }
         });
 
         socket.addEventListener("error", error => {
-            console.warn("TESTIMONY WebSocket error:", error);
+            console.warn("WebSocket connection error:", error);
         });
     } catch (error) {
-        console.warn("Could not connect WebSocket:", error);
-        scheduleSocketReconnect();
+        console.error("Could not create WebSocket:", error);
     }
 }
 
-function disconnectChatSocket() {
+function sendSocket(payload) {
+    if (!state.socket ||
+        state.socket.readyState !== WebSocket.OPEN) {
+        return false;
+    }
+
+    state.socket.send(JSON.stringify(payload));
+    return true;
+}
+
+function disconnectWebSocket() {
     clearTimeout(state.reconnectTimer);
 
     if (state.socket) {
@@ -1950,51 +1697,18 @@ function disconnectChatSocket() {
     state.socketConnected = false;
 }
 
-function scheduleSocketReconnect() {
-    if (!state.authenticated) return;
-
-    clearTimeout(state.reconnectTimer);
-
-    const delay = Math.min(
-        1000 * Math.pow(2, state.reconnectAttempts),
-        30000
-    );
-
-    state.reconnectAttempts++;
-
-    state.reconnectTimer = setTimeout(() => {
-        if (state.authenticated && !state.socket) {
-            connectChatSocket();
-        }
-    }, delay);
-}
-
-function sendSocketEvent(payload) {
-    if (
-        !state.socket ||
-        state.socket.readyState !== WebSocket.OPEN
-    ) {
-        return false;
-    }
-
-    state.socket.send(JSON.stringify(payload));
-    return true;
-}
-
-/* -------------------- HANDLE REAL-TIME EVENTS -------------------- */
-
 function handleSocketEvent(data) {
     switch (data.type) {
         case "message":
-            receiveMessage(data);
+            handleIncomingMessage(data);
             break;
 
         case "typing":
-            handleTypingEvent(data);
+            showTypingIndicator(data.user_id, data.typing);
             break;
 
         case "presence":
-            handlePresenceEvent(data);
+            handlePresence(data);
             break;
 
         case "read_receipt":
@@ -2010,7 +1724,7 @@ function handleSocketEvent(data) {
             break;
 
         case "ice_candidate":
-            handleIceCandidate(data);
+            handleRemoteIceCandidate(data);
             break;
 
         case "call_end":
@@ -2018,433 +1732,402 @@ function handleSocketEvent(data) {
             handleRemoteCallEnd(data);
             break;
 
-        case "error":
-            showToast(data.message || "Connection error.");
-            break;
-
         default:
-            console.info("TESTIMONY event:", data.type);
+            console.info("Unknown WebSocket event:", data.type);
     }
 }
 
-/* -------------------- RECEIVE MESSAGE -------------------- */
+function handleIncomingMessage(data) {
+    const message = normaliseMessage(data.message || data);
+    const currentUserId = String(state.user?.id ?? state.user?.user_id);
+    const senderId = String(message.sender_id);
 
-function receiveMessage(data) {
-    const message = normalizeMessage(data.message || data);
+    if (state.activeChat &&
+        String(state.activeChat.id) === senderId) {
 
-    if (message.id != null) {
-        const exists = state.messages.some(
-            item => String(item.id) === String(message.id)
-        );
-
-        if (exists) return;
-    }
-
-    const senderId = message.sender_id;
-
-    if (
-        state.currentChat &&
-        String(senderId) === String(state.currentChat.id)
-    ) {
         state.messages.push(message);
-        renderMessages();
 
-        sendSocketEvent({
-            type: "read_receipt",
-            to: senderId
-        });
-    } else {
-        state.unreadMessages++;
-        updateUnreadBadge();
+        const container = byId("chatMessages");
+        if (container) {
+            const empty = $(".empty-state", container);
+            if (empty) empty.remove();
 
-        showToast("You received a new message.");
+            container.insertAdjacentHTML(
+                "beforeend",
+                renderMessage(message)
+            );
+        }
+
+        scrollMessagesToBottom();
+        loadMessages(senderId);
+    } else if (String(message.receiver_id) === currentUserId) {
+        showToast("You have a new message.", "info");
     }
 
     loadChats();
 }
 
-/* -------------------- TYPING INDICATOR -------------------- */
+/* =========================================================
+   17. CHAT SEARCH AND INITIALISATION
+   ========================================================= */
 
-function handleTyping() {
-    if (!state.currentChat || !state.socketConnected) return;
+function initialiseChats() {
+    byId("chatForm")?.addEventListener("submit", sendMessage);
 
-    sendSocketEvent({
-        type: "typing",
-        to: state.currentChat.id,
-        typing: true
+    byId("chatList")?.addEventListener("click", event => {
+        const item = event.target.closest("[data-chat-user]");
+        if (item) openChat(item.dataset.chatUser);
     });
 
-    clearTimeout(state.typingTimer);
+    byId("newChatButton")?.addEventListener("click", () => {
+        byId("chatPeopleSearch")?.focus();
+    });
 
-    state.typingTimer = setTimeout(() => {
-        sendSocketEvent({
-            type: "typing",
-            to: state.currentChat.id,
-            typing: false
+    let searchTimer;
+
+    byId("chatSearch")?.addEventListener("input", event => {
+        const query = event.target.value.toLowerCase();
+
+        const filtered = state.chats.filter(chat => {
+            const user = getChatUser(chat);
+            const name =
+                user.display_name ||
+                user.name ||
+                user.username ||
+                "";
+
+            return name.toLowerCase().includes(query);
         });
-    }, 1200);
-}
 
-function handleTypingEvent(data) {
-    const userId = String(data.user_id ?? data.from ?? "");
+        renderChatList(filtered);
+    });
 
-    if (!state.currentChat ||
-        userId !== String(state.currentChat.id)) {
-        return;
-    }
+    byId("chatPeopleSearch")?.addEventListener("input", event => {
+        clearTimeout(searchTimer);
 
-    const indicator = getElement("typingIndicator");
-    if (!indicator) return;
+        const query = event.target.value.trim();
 
-    indicator.textContent = data.typing
-        ? `${state.currentChat.name} is typing...`
-        : "";
-}
+        searchTimer = setTimeout(async () => {
+            const container = byId("chatPeopleResults");
+            if (!container) return;
 
-/* -------------------- ONLINE / OFFLINE PRESENCE -------------------- */
-
-function handlePresenceEvent(data) {
-    const userId = String(data.user_id ?? data.id ?? "");
-    if (!userId) return;
-
-    const online = Boolean(data.online ?? data.is_online);
-
-    if (online) {
-        state.onlineUsers.add(userId);
-    } else {
-        state.onlineUsers.delete(userId);
-    }
-
-    if (
-        state.currentChat &&
-        String(state.currentChat.id) === userId
-    ) {
-        const presence = getElement("chatPresence");
-
-        if (presence) {
-            presence.textContent = online ? "online" : "offline";
-        }
-    }
-
-    renderChats();
-}
-
-/* -------------------- READ RECEIPTS -------------------- */
-
-function handleReadReceipt(data) {
-    const readerId = String(
-        data.reader_id ??
-        data.user_id ??
-        data.from ??
-        ""
-    );
-
-    const myId = String(getUserId(state.user));
-
-    if (readerId && readerId !== myId) {
-        state.messages.forEach(message => {
-            if (String(message.sender_id) === myId) {
-                message.read_at = message.read_at || new Date().toISOString();
+            if (!query) {
+                container.innerHTML = "";
+                return;
             }
-        });
 
-        renderMessages();
-    }
+            try {
+                const data = await api(
+                    `/discover/people?q=${encodeURIComponent(query)}`
+                );
 
-    if (data.unread_count !== undefined) {
-        state.unreadMessages = Number(data.unread_count);
-        updateUnreadBadge();
-    }
-}
+                const people = normaliseArray(data, [
+                    "people",
+                    "users",
+                    "results"
+                ]);
 
-/* -------------------- UNREAD BADGE -------------------- */
+                renderPeople(people, container);
+            } catch (error) {
+                container.textContent = error.message;
+            }
+        }, 350);
+    });
 
-function updateUnreadBadge() {
-    const badge = getElement("chatUnreadBadge");
-    if (!badge) return;
+    byId("chatPeopleResults")?.addEventListener("click", event => {
+        const button = event.target.closest(
+            "[data-action='message-person']"
+        );
 
-    const unreadFromChats = state.chats.reduce(
-        (total, chat) => total + Number(chat.unread_count || 0),
-        0
-    );
+        if (!button) return;
 
-    const count = Math.max(state.unreadMessages, unreadFromChats);
+        const card = button.closest("[data-user-id]");
+        if (!card) return;
 
-    badge.hidden = count <= 0;
-    badge.textContent = count > 99 ? "99+" : String(count);
+        openChat(card.dataset.userId);
+
+        const search = byId("chatPeopleSearch");
+        if (search) search.value = "";
+
+        const results = byId("chatPeopleResults");
+        if (results) results.innerHTML = "";
+    });
+
+    initialiseTyping();
 }
 
 /* =========================================================
-   VOICE AND VIDEO CALLS — WEBRTC
+   18. VOICE AND VIDEO CALLS — WEBRTC
    ========================================================= */
 
-/* -------------------- START OUTGOING CALL -------------------- */
+function openCallModal(title, message) {
+    const modal = byId("callModal");
+    if (modal) modal.hidden = false;
 
-async function startCall(mode = "audio") {
-    if (!state.authenticated) {
-        openAuthModal();
-        return;
-    }
-
-    if (!state.currentChat) {
-        showToast("Open a conversation before calling.");
-        return;
-    }
-
-    if (state.call.active) {
-        showToast("A call is already active.");
-        return;
-    }
-
-    try {
-        const constraints = {
-            audio: true,
-            video: mode === "video"
-        };
-
-        const stream = await navigator.mediaDevices.getUserMedia(
-            constraints
-        );
-
-        state.call.active = true;
-        state.call.incoming = false;
-        state.call.mode = mode;
-        state.call.remoteUserId = state.currentChat.id;
-        state.call.localStream = stream;
-
-        openCallModal(mode, `Calling ${state.currentChat.name}...`);
-
-        const localVideo = getElement("localVideo");
-        if (localVideo && mode === "video") {
-            localVideo.srcObject = stream;
-        }
-
-        await createPeerConnection();
-
-        stream.getTracks().forEach(track => {
-            state.call.peer.addTrack(track, stream);
-        });
-
-        state.call.makingOffer = true;
-
-        const offer = await state.call.peer.createOffer();
-
-        await state.call.peer.setLocalDescription(offer);
-
-        sendSocketEvent({
-            type: "call_offer",
-            to: state.call.remoteUserId,
-            mode,
-            description: state.call.peer.localDescription
-        });
-    } catch (error) {
-        console.error("Call error:", error);
-
-        await endCall(false);
-
-        showToast(
-            error.name === "NotAllowedError"
-                ? "Allow microphone or camera permission to make a call."
-                : "Could not start the call."
-        );
-    } finally {
-        state.call.makingOffer = false;
-    }
+    if (byId("callTitle")) byId("callTitle").textContent = title;
+    if (byId("callState")) byId("callState").textContent = message;
 }
 
-/* -------------------- INCOMING CALL -------------------- */
-
-function handleIncomingCall(data) {
-    if (state.call.active) {
-        sendSocketEvent({
-            type: "call_decline",
-            to: data.from_user_id || data.user_id
-        });
-        return;
-    }
-
-    state.call.incoming = true;
-    state.call.active = false;
-
-    state.call.mode = data.mode || "audio";
-    state.call.remoteUserId =
-        data.from_user_id ??
-        data.user_id ??
-        data.from;
-
-    state.call.pendingOffer = data.description || data.offer;
-
-    const callerName =
-        data.display_name ||
-        data.name ||
-        "TESTIMONY member";
-
-    openCallModal(
-        state.call.mode,
-        `${callerName} is calling you...`
-    );
-
-    const accept = getElement("acceptCallButton");
-    if (accept) accept.hidden = false;
-
-    const end = getElement("declineCallButton");
-    if (end) end.textContent = "Decline";
+function closeCallModal() {
+    const modal = byId("callModal");
+    if (modal) modal.hidden = true;
 }
 
-async function acceptIncomingCall() {
-    if (!state.call.pendingOffer) return;
-
-    try {
-        const constraints = {
-            audio: true,
-            video: state.call.mode === "video"
-        };
-
-        const stream = await navigator.mediaDevices.getUserMedia(
-            constraints
-        );
-
-        state.call.active = true;
-        state.call.incoming = false;
-        state.call.localStream = stream;
-
-        const accept = getElement("acceptCallButton");
-        if (accept) accept.hidden = true;
-
-        const localVideo = getElement("localVideo");
-
-        if (localVideo && state.call.mode === "video") {
-            localVideo.srcObject = stream;
-        }
-
-        await createPeerConnection();
-
-        stream.getTracks().forEach(track => {
-            state.call.peer.addTrack(track, stream);
-        });
-
-        await state.call.peer.setRemoteDescription(
-            new RTCSessionDescription(state.call.pendingOffer)
-        );
-
-        const answer = await state.call.peer.createAnswer();
-
-        await state.call.peer.setLocalDescription(answer);
-
-        sendSocketEvent({
-            type: "call_answer",
-            to: state.call.remoteUserId,
-            description: state.call.peer.localDescription
-        });
-
-        state.call.pendingOffer = null;
-
-        updateCallStatus("Connecting...");
-    } catch (error) {
-        console.error("Accept call error:", error);
-
-        await endCall(true);
-
-        showToast("Could not accept the call.");
-    }
+function updateCallState(message) {
+    const element = byId("callState");
+    if (element) element.textContent = message;
 }
 
-/* -------------------- PEER CONNECTION -------------------- */
+async function getMedia(mode) {
+    if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error(
+            "Your browser does not support calls. Use HTTPS or localhost."
+        );
+    }
 
-async function createPeerConnection() {
-    const peer = new RTCPeerConnection({
-        iceServers: CONFIG.iceServers
+    return navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: mode === "video"
+            ? { width: { ideal: 640 }, height: { ideal: 480 } }
+            : false
+    });
+}
+
+function createPeerConnection() {
+    const pc = new RTCPeerConnection({
+        iceServers: CONFIG.STUN_SERVERS
     });
 
-    state.call.peer = peer;
+    state.peerConnection = pc;
 
-    state.call.remoteStream = new MediaStream();
-
-    peer.ontrack = event => {
-        event.streams[0]?.getTracks().forEach(track => {
-            state.call.remoteStream.addTrack(track);
+    if (state.localStream) {
+        state.localStream.getTracks().forEach(track => {
+            pc.addTrack(track, state.localStream);
         });
+    }
 
-        const remoteVideo = getElement("remoteVideo");
-        if (remoteVideo) {
-            remoteVideo.srcObject = state.call.remoteStream;
-        }
+    pc.onicecandidate = event => {
+        if (!event.candidate || !state.activeChat?.id) return;
 
-        getElement("callAudioOnly").hidden = true;
-    };
-
-    peer.onicecandidate = event => {
-        if (!event.candidate) return;
-
-        sendSocketEvent({
+        sendSocket({
             type: "ice_candidate",
-            to: state.call.remoteUserId,
+            to: state.activeChat.id,
             candidate: event.candidate
         });
     };
 
-    peer.onconnectionstatechange = () => {
-        const status = peer.connectionState;
+    pc.ontrack = event => {
+        state.remoteStream = event.streams[0];
 
-        if (status === "connected") {
-            updateCallStatus("Connected");
-        }
-
-        if (status === "connecting") {
-            updateCallStatus("Connecting...");
-        }
-
-        if (status === "disconnected") {
-            updateCallStatus("Connection interrupted...");
-        }
-
-        if (status === "failed") {
-            updateCallStatus("Connection failed. Check network availability.");
-        }
-
-        if (status === "closed") {
-            updateCallStatus("Call ended.");
+        const remoteVideo = byId("remoteVideo");
+        if (remoteVideo) {
+            remoteVideo.srcObject = state.remoteStream;
+            remoteVideo.play().catch(() => {});
         }
     };
 
-    peer.onnegotiationneeded = async () => {
-        if (!state.call.active || state.call.incoming) return;
+    pc.onconnectionstatechange = () => {
+        const connectionState = pc.connectionState;
+
+        if (connectionState === "connected") {
+            updateCallState("Connected");
+        } else if (connectionState === "connecting") {
+            updateCallState("Connecting...");
+        } else if (
+            connectionState === "failed" ||
+            connectionState === "disconnected"
+        ) {
+            updateCallState("Connection interrupted.");
+        }
     };
 
-    return peer;
+    return pc;
 }
 
-/* -------------------- HANDLE CALL ANSWER -------------------- */
+async function startCall(mode) {
+    if (!state.user || !state.activeChat?.id) {
+        showToast("Open a conversation before starting a call.", "error");
+        return;
+    }
+
+    if (state.callBusy) return;
+
+    state.callBusy = true;
+    state.callMode = mode;
+
+    try {
+        openCallModal(
+            mode === "video" ? "Video call" : "Voice call",
+            "Requesting microphone and camera permission..."
+        );
+
+        state.localStream = await getMedia(mode);
+
+        const localVideo = byId("localVideo");
+        if (localVideo) {
+            localVideo.srcObject = state.localStream;
+            localVideo.muted = true;
+            localVideo.play().catch(() => {});
+        }
+
+        const audioOnly = byId("callAudioOnly");
+        if (audioOnly) audioOnly.hidden = mode !== "voice";
+
+        const pc = createPeerConnection();
+        const offer = await pc.createOffer();
+
+        await pc.setLocalDescription(offer);
+
+        const sent = sendSocket({
+            type: "call_offer",
+            to: state.activeChat.id,
+            mode,
+            description: pc.localDescription
+        });
+
+        if (!sent) {
+            throw new Error("Chat connection is unavailable. Try again.");
+        }
+
+        state.currentCall = {
+            userId: state.activeChat.id,
+            outgoing: true,
+            mode
+        };
+
+        updateCallState("Calling...");
+    } catch (error) {
+        await endCall(false);
+        showToast(error.message, "error");
+    } finally {
+        state.callBusy = false;
+    }
+}
+
+function handleIncomingCall(data) {
+    if (state.callBusy || state.currentCall) {
+        sendSocket({
+            type: "call_decline",
+            to: data.user_id ?? data.from
+        });
+        return;
+    }
+
+    const callerId = data.user_id ?? data.from ?? data.sender_id;
+    const mode = data.mode || "voice";
+
+    state.incomingCall = {
+        callerId,
+        mode,
+        description: data.description || data.offer
+    };
+
+    state.callMode = mode;
+
+    const caller = state.chats
+        .map(getChatUser)
+        .find(user => String(getUserId(user)) === String(callerId));
+
+    const callerName =
+        caller?.display_name ||
+        caller?.name ||
+        "Someone";
+
+    openCallModal(
+        `${mode === "video" ? "Video" : "Voice"} call`,
+        `${callerName} is calling you.`
+    );
+
+    const accept = byId("acceptCallButton");
+    if (accept) accept.hidden = false;
+
+    showToast(`Incoming ${mode} call.`, "info");
+}
+
+async function acceptIncomingCall() {
+    if (!state.incomingCall) return;
+
+    const call = state.incomingCall;
+    state.callBusy = true;
+
+    try {
+        state.activeChat = state.activeChat || {
+            id: call.callerId,
+            user: { id: call.callerId }
+        };
+
+        state.localStream = await getMedia(call.mode);
+
+        const localVideo = byId("localVideo");
+        if (localVideo) {
+            localVideo.srcObject = state.localStream;
+            localVideo.muted = true;
+            localVideo.play().catch(() => {});
+        }
+
+        const audioOnly = byId("callAudioOnly");
+        if (audioOnly) audioOnly.hidden = call.mode !== "voice";
+
+        const pc = createPeerConnection();
+
+        await pc.setRemoteDescription(
+            new RTCSessionDescription(call.description)
+        );
+
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+
+        sendSocket({
+            type: "call_answer",
+            to: call.callerId,
+            description: pc.localDescription
+        });
+
+        state.currentCall = {
+            userId: call.callerId,
+            outgoing: false,
+            mode: call.mode
+        };
+
+        state.incomingCall = null;
+
+        const accept = byId("acceptCallButton");
+        if (accept) accept.hidden = true;
+
+        updateCallState("Connecting...");
+    } catch (error) {
+        showToast(error.message, "error");
+        await endCall(true);
+    } finally {
+        state.callBusy = false;
+    }
+}
 
 async function handleCallAnswer(data) {
-    if (!state.call.peer) return;
+    if (!state.peerConnection) return;
 
     const description = data.description || data.answer;
-
     if (!description) return;
 
     try {
-        await state.call.peer.setRemoteDescription(
+        await state.peerConnection.setRemoteDescription(
             new RTCSessionDescription(description)
         );
 
-        updateCallStatus("Connecting...");
+        updateCallState("Connecting...");
     } catch (error) {
         console.error("Call answer error:", error);
     }
 }
 
-/* -------------------- HANDLE ICE CANDIDATE -------------------- */
+async function handleRemoteIceCandidate(data) {
+    if (!state.peerConnection) return;
 
-async function handleIceCandidate(data) {
-    if (!state.call.peer) return;
-
-    const candidate = data.candidate;
-
+    const candidate = data.candidate || data.ice_candidate;
     if (!candidate) return;
 
     try {
-        await state.call.peer.addIceCandidate(
+        await state.peerConnection.addIceCandidate(
             new RTCIceCandidate(candidate)
         );
     } catch (error) {
@@ -2452,169 +2135,234 @@ async function handleIceCandidate(data) {
     }
 }
 
-/* -------------------- CALL MODAL -------------------- */
+function handleRemoteCallEnd(data) {
+    const callerId = data.user_id ?? data.from;
 
-function openCallModal(mode, status) {
-    const modal = getElement("callModal");
-    if (!modal) return;
+    if (
+        state.currentCall &&
+        callerId &&
+        String(state.currentCall.userId) !== String(callerId)
+    ) {
+        return;
+    }
 
-    modal.hidden = false;
-
-    getElement("callTitle").textContent =
-        mode === "video" ? "Video call" : "Voice call";
-
-    updateCallStatus(status);
-
-    getElement("callAudioOnly").hidden = mode === "video";
+    endCall(false);
+    showToast(
+        data.type === "call_decline"
+            ? "Call declined."
+            : "Call ended.",
+        "info"
+    );
 }
 
-function updateCallStatus(message) {
-    const element = getElement("callState");
-    if (element) element.textContent = message;
-}
+async function endCall(notify = true) {
+    const targetId =
+        state.currentCall?.userId ||
+        state.incomingCall?.callerId ||
+        state.activeChat?.id;
 
-/* -------------------- MUTE AND CAMERA -------------------- */
-
-function toggleCallMute() {
-    const stream = state.call.localStream;
-    if (!stream) return;
-
-    const tracks = stream.getAudioTracks();
-
-    if (!tracks.length) return;
-
-    const enabled = !tracks[0].enabled;
-
-    tracks.forEach(track => {
-        track.enabled = enabled;
-    });
-
-    const button = getElement("muteCallButton");
-    if (button) button.textContent = enabled ? "Mic on" : "Mic off";
-}
-
-function toggleCallCamera() {
-    const stream = state.call.localStream;
-    if (!stream) return;
-
-    const tracks = stream.getVideoTracks();
-
-    if (!tracks.length) return;
-
-    const enabled = !tracks[0].enabled;
-
-    tracks.forEach(track => {
-        track.enabled = enabled;
-    });
-
-    const button = getElement("cameraCallButton");
-    if (button) button.textContent = enabled ? "Camera on" : "Camera off";
-}
-
-/* -------------------- END CALL -------------------- */
-
-async function endCall(notifyRemote = true) {
-    const remoteUserId = state.call.remoteUserId;
-
-    if (notifyRemote && remoteUserId) {
-        sendSocketEvent({
+    if (notify && targetId) {
+        sendSocket({
             type: "call_end",
-            to: remoteUserId
+            to: targetId
         });
     }
 
-    if (state.call.peer) {
-        state.call.peer.ontrack = null;
-        state.call.peer.onicecandidate = null;
-        state.call.peer.close();
+    if (state.peerConnection) {
+        state.peerConnection.ontrack = null;
+        state.peerConnection.onicecandidate = null;
+        state.peerConnection.close();
+        state.peerConnection = null;
     }
 
-    if (state.call.localStream) {
-        state.call.localStream.getTracks().forEach(track => {
-            track.stop();
-        });
+    if (state.localStream) {
+        state.localStream.getTracks().forEach(track => track.stop());
+        state.localStream = null;
     }
 
-    if (state.call.remoteStream) {
-        state.call.remoteStream.getTracks().forEach(track => {
-            track.stop();
-        });
+    if (state.remoteStream) {
+        state.remoteStream.getTracks().forEach(track => track.stop());
+        state.remoteStream = null;
     }
 
-    const localVideo = getElement("localVideo");
-    const remoteVideo = getElement("remoteVideo");
+    const localVideo = byId("localVideo");
+    const remoteVideo = byId("remoteVideo");
 
     if (localVideo) localVideo.srcObject = null;
     if (remoteVideo) remoteVideo.srcObject = null;
 
-    const modal = getElement("callModal");
-    if (modal) modal.hidden = true;
+    state.currentCall = null;
+    state.incomingCall = null;
+    state.callMode = null;
+    state.callBusy = false;
 
-    state.call = {
-        active: false,
-        incoming: false,
-        mode: "audio",
-        peer: null,
-        localStream: null,
-        remoteStream: null,
-        remoteUserId: null,
-        pendingOffer: null,
-        makingOffer: false,
-        ignoreOffer: false
-    };
+    const accept = byId("acceptCallButton");
+    if (accept) accept.hidden = true;
+
+    closeCallModal();
 }
 
-function handleRemoteCallEnd() {
-    endCall(false);
-    showToast("The call has ended.");
+function toggleCallMute() {
+    if (!state.localStream) return;
+
+    const tracks = state.localStream.getAudioTracks();
+    if (!tracks.length) return;
+
+    const enabled = !tracks[0].enabled;
+    tracks.forEach(track => {
+        track.enabled = enabled;
+    });
+
+    const button = byId("muteCallButton");
+    if (button) {
+        button.classList.toggle("active", !enabled);
+        button.textContent = enabled ? "Mute" : "Unmute";
+    }
+}
+
+function toggleCallCamera() {
+    if (!state.localStream) return;
+
+    const tracks = state.localStream.getVideoTracks();
+    if (!tracks.length) return;
+
+    const enabled = !tracks[0].enabled;
+    tracks.forEach(track => {
+        track.enabled = enabled;
+    });
+
+    const button = byId("cameraCallButton");
+    if (button) {
+        button.classList.toggle("active", !enabled);
+        button.textContent = enabled ? "Camera off" : "Camera on";
+    }
+}
+
+function initialiseCalls() {
+    byId("voiceCallButton")?.addEventListener("click", () => {
+        startCall("voice");
+    });
+
+    byId("videoCallButton")?.addEventListener("click", () => {
+        startCall("video");
+    });
+
+    byId("acceptCallButton")?.addEventListener(
+        "click",
+        acceptIncomingCall
+    );
+
+    byId("declineCallButton")?.addEventListener("click", () => {
+        if (state.incomingCall) {
+            sendSocket({
+                type: "call_decline",
+                to: state.incomingCall.callerId
+            });
+        }
+
+        endCall(false);
+    });
+
+    byId("muteCallButton")?.addEventListener("click", toggleCallMute);
+    byId("cameraCallButton")?.addEventListener("click", toggleCallCamera);
 }
 
 /* =========================================================
-   MEDIA PREVIEW, EVENTS AND APPLICATION STARTUP
+   19. AI COUNCIL
    ========================================================= */
 
-/* -------------------- SAVED ITEMS EVENTS -------------------- */
+async function askCouncil(event) {
+    event.preventDefault();
 
-function initializeSavedItems() {
-    getElement("savedItemsContainer")?.addEventListener("click", event => {
-        const button = event.target.closest("[data-unsave]");
-        if (!button) return;
+    const question = textValue(byId("councilQuestion")?.value);
+    const status = byId("councilStatus");
+    const output = byId("councilOutput");
+    const button = $("button[type='submit']", byId("councilForm"));
 
-        removeSavedPost(button.dataset.unsave);
-    });
-}
-
-/* -------------------- STORY PLACEHOLDER -------------------- */
-
-function initializeStoryButton() {
-    getElement("storyComingSoon")?.addEventListener("click", () => {
-        showToast("Stories will arrive in a future TESTIMONY release.");
-    });
-}
-
-/* -------------------- CONNECTION STATUS -------------------- */
-
-window.addEventListener("online", () => {
-    showToast("Internet connection restored.");
-
-    if (state.authenticated && !state.socket) {
-        connectChatSocket();
+    if (!question) {
+        setStatus(status, "Please enter your question.", "error");
+        return;
     }
 
-    loadPosts();
+    setButtonLoading(button, true, "Thinking...");
+    setStatus(status, "The Council is processing your question...", "info");
+
+    if (output) output.textContent = "";
+
+    try {
+        const data = await api("/council", {
+            method: "POST",
+            body: { question }
+        });
+
+        const answer =
+            data.answer ||
+            data.response ||
+            data.result ||
+            data.message ||
+            "The Council returned an empty response.";
+
+        if (output) output.textContent = answer;
+        setStatus(status, "Response received.", "success");
+    } catch (error) {
+        setStatus(status, error.message, "error");
+    } finally {
+        setButtonLoading(button, false);
+    }
+}
+
+function initialiseCouncil() {
+    byId("councilForm")?.addEventListener("submit", askCouncil);
+}
+
+/* =========================================================
+   20. GLOBAL SEARCH
+   ========================================================= */
+
+function initialiseGlobalSearch() {
+    const search = byId("globalSearch");
+    if (!search) return;
+
+    search.addEventListener("keydown", event => {
+        if (event.key !== "Enter") return;
+
+        const query = search.value.trim();
+        if (!query) return;
+
+        showPage("discovery");
+
+        const peopleSearch = byId("peopleSearch");
+        if (peopleSearch) {
+            peopleSearch.value = query;
+            loadPeople(query);
+        }
+    });
+}
+
+/* =========================================================
+   21. GENERAL ERROR HANDLING
+   ========================================================= */
+
+window.addEventListener("unhandledrejection", event => {
+    console.error("Unhandled application error:", event.reason);
+});
+
+window.addEventListener("online", () => {
+    showToast("Internet connection restored.", "success");
+
+    if (state.user) {
+        connectWebSocket();
+        loadChats();
+    }
 });
 
 window.addEventListener("offline", () => {
-    showToast("You are currently offline.");
+    showToast("You are offline. Some features may not work.", "error");
 });
 
-/* -------------------- PAGE VISIBILITY -------------------- */
-
 document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-        if (state.authenticated && !state.socket) {
-            connectChatSocket();
-        }
+    if (!document.hidden && state.user) {
+        connectWebSocket();
 
         if (state.currentPage === "chats") {
             loadChats();
@@ -2622,78 +2370,56 @@ document.addEventListener("visibilitychange", () => {
     }
 });
 
-/* -------------------- KEYBOARD SHORTCUTS -------------------- */
+/* =========================================================
+   22. APPLICATION STARTUP
+   ========================================================= */
 
-document.addEventListener("keydown", event => {
-    if (
-        event.key === "Escape" &&
-        !getElement("authModal")?.hidden
-    ) {
-        closeAuthModal();
+async function initialiseApplication() {
+    console.info("TESTIMONY — CONNECT BEYOND starting...");
+
+    initialiseSplash();
+    initialiseTheme();
+    initialiseMusic();
+
+    initialiseNavigation();
+    initialiseAuthentication();
+
+    initialisePosts();
+    initialiseProfile();
+    initialiseDiscovery();
+    initialiseChats();
+    initialiseCalls();
+    initialiseCouncil();
+    initialiseGlobalSearch();
+
+    // Start on Home without waiting for remote resources.
+    showPage("home");
+
+    // Check the user's existing session.
+    await loadCurrentUser();
+
+    if (state.user) {
+        await Promise.allSettled([
+            loadPosts(),
+            loadChats(),
+            loadProfile()
+        ]);
+    } else {
+        loadPosts();
     }
 
-    if (
-        event.key === "/" &&
-        !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)
-    ) {
-        event.preventDefault();
-        getElement("globalSearch")?.focus();
-    }
-});
+    hideSplash();
 
-/* -------------------- HEALTH CHECK -------------------- */
-
-async function checkBackendHealth() {
-    try {
-        const result = await api("/api/health");
-        console.info("TESTIMONY backend:", result);
-    } catch (error) {
-        console.warn("TESTIMONY health check failed:", error.message);
-    }
+    console.info("TESTIMONY — CONNECT BEYOND is ready.");
 }
-
-/* -------------------- INITIALIZATION -------------------- */
-
-async function initializeTestimony() {
-    console.info("TESTIMONY — CONNECT BEYOND");
-    console.info("Frontend version 1.2.0");
-
-    initializeTheme();
-    initializeSplash();
-    initializeMusic();
-
-    initializeNavigation();
-    initializeAuthModal();
-    initializeProfile();
-
-    initializePosts();
-    initializeSavedItems();
-
-    initializeDiscovery();
-    initializeGlobalSearch();
-    initializeCouncil();
-
-    initializeChat();
-    initializeStoryButton();
-
-    await Promise.allSettled([
-        checkBackendHealth(),
-        loadPosts(),
-        checkAuthentication()
-    ]);
-
-    console.info("TESTIMONY initialization completed.");
-}
-
-/* -------------------- START APPLICATION -------------------- */
 
 if (document.readyState === "loading") {
     document.addEventListener(
         "DOMContentLoaded",
-        initializeTestimony,
+        initialiseApplication,
         { once: true }
     );
 } else {
-    initializeTestimony();
+    initialiseApplication();
 }
 ```
