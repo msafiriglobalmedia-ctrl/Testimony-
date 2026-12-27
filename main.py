@@ -26,6 +26,10 @@ from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from auth_system import (
+    router as auth_router,
+    initialize_auth_database
+)
 
 
 # ======================================================
