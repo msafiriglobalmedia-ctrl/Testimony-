@@ -304,3 +304,66 @@ html[data-theme="dark"] .ethics { background: #3b2d55; color: #d2baff; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+/* ===================================
+   TESTIMONY MUSIC CONTROL
+=================================== */
+
+.music-toggle {
+
+    position: fixed;
+
+    right: 22px;
+    bottom: 24px;
+
+    z-index: 100001;
+
+    padding: 12px 18px;
+
+    border: 1px solid rgba(255,255,255,0.2);
+
+    border-radius: 30px;
+
+    background: rgba(15, 35, 62, 0.95);
+
+    color: white;
+
+    font-size: 11px;
+
+    font-weight: 700;
+
+    cursor: pointer;
+
+    box-shadow: 0 5px 25px rgba(0,0,0,0.15);
+
+    transition: 0.3s ease;
+
+}
+
+.music-toggle:hover {
+
+    transform: translateY(-3px);
+
+    background: #284d79;
+
+}
+
+.music-toggle:focus-visible {
+
+    outline: 3px solid #8baaff;
+
+    outline-offset: 3px;
+
+}
+
+@media (max-width: 600px) {
+
+    .music-toggle {
+
+        right: 14px;
+        bottom: 15px;
+
+        padding: 11px 15px;
+
+    }
+
+}
