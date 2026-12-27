@@ -1121,14 +1121,57 @@ async function handleSocketEvent(data) {
 // ==========================================================
 
 function initCalls() {
+  const phoneIcon = `
+    <svg viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round"
+         aria-hidden="true">
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2
+      19.79 19.79 0 0 1-8.63-3.07
+      19.5 19.5 0 0 1-6-6
+      A19.79 19.79 0 0 1 2.12 4.2
+      2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72
+      c.12.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.11L8.09 9.91
+      a16 16 0 0 0 6 6l1.27-1.27
+      a2 2 0 0 1 2.11-.45c.9.34 1.84.58 2.8.7
+      a2 2 0 0 1 1.73 2.03z"/>
+    </svg>`;
+
+  const videoIcon = `
+    <svg viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round"
+         aria-hidden="true">
+      <rect x="2" y="6" width="14" height="12" rx="2"/>
+      <path d="m16 10 6-4v12l-6-4z"/>
+    </svg>`;
+
+  const configureButton = (id, label, icon) => {
+    const button = $(id);
+    if (!button) return;
+
+    button.type = "button";
+    button.classList.add("call-action-button");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+
+    button.innerHTML = `
+      <span class="call-action-icon">${icon}</span>
+      <span class="call-action-label">${label}</span>
+    `;
+  };
+
+  configureButton("voiceCallButton", "Audio Call", phoneIcon);
+  configureButton("videoCallButton", "Video Call", videoIcon);
+
   $("voiceCallButton")?.addEventListener("click", () => startCall("audio"));
   $("videoCallButton")?.addEventListener("click", () => startCall("video"));
+
   $("acceptCallButton")?.addEventListener("click", acceptIncomingCall);
   $("declineCallButton")?.addEventListener("click", declineOrEndCall);
   $("muteCallButton")?.addEventListener("click", toggleCallMic);
   $("cameraCallButton")?.addEventListener("click", toggleCallCamera);
 }
-
 function sendSignal(type, fields = {}) {
   if (!state.chatSocket || state.chatSocket.readyState !== WebSocket.OPEN) {
     toast("Connect is offline. Reconnect before starting a call.");
