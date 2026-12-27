@@ -41,3 +41,139 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{
 .mini-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
 
 .post-header .avatar img{width:100%;height:100%;object-fit:cover}.module-highlight{border-color:var(--accent2);box-shadow:0 0 0 2px var(--accent-soft),var(--shadow)}
+/* ==========================================================
+   TESTIMONY — CONNECT CHAT VISUAL UPGRADE
+   Append this file's contents to the VERY END of style.css.
+   ========================================================== */
+
+/* Conversation list: previews, timestamps and unread counters. */
+.chat-person-item {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+.chat-person-copy { min-width: 0; }
+.chat-person-copy small {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-person-meta {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+.chat-last-time {
+  color: var(--muted);
+  font-size: 8px;
+  white-space: nowrap;
+}
+.chat-unread-count {
+  min-width: 18px;
+  height: 18px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 5px;
+  border-radius: 20px;
+  background: var(--success);
+  color: #fff;
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 850;
+}
+.chat-person-item .online-dot {
+  position: absolute;
+  left: 36px;
+  bottom: 8px;
+  width: 10px;
+  height: 10px;
+  margin: 0;
+  border: 2px solid var(--panel);
+  box-sizing: content-box;
+}
+
+/* Message bubbles and status metadata. */
+.chat-messages {
+  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+}
+.message-row {
+  max-width: min(78%, 560px);
+  padding: 10px 12px 7px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .06);
+  animation: testimonyMessageIn .16s ease-out;
+}
+.message-row.mine {
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel2));
+}
+.message-row .message-text {
+  line-height: 1.48;
+  font-size: 12px;
+}
+.message-row .message-meta {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 8px;
+  white-space: nowrap;
+}
+.message-row.mine .message-meta[data-message-status="seen"] {
+  color: var(--accent2);
+  font-weight: 800;
+}
+@keyframes testimonyMessageIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Typing feedback. */
+.typing-indicator:not(:empty) {
+  display: flex;
+  align-items: center;
+  min-height: 25px;
+  font-weight: 700;
+}
+.typing-indicator:not(:empty)::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent2);
+  box-shadow: 9px 0 0 color-mix(in srgb, var(--accent2) 70%, transparent),
+              18px 0 0 color-mix(in srgb, var(--accent2) 40%, transparent);
+  animation: testimonyTypingPulse .9s ease-in-out infinite alternate;
+}
+@keyframes testimonyTypingPulse {
+  from { opacity: .45; transform: translateY(0); }
+  to { opacity: 1; transform: translateY(-2px); }
+}
+
+.chat-compose input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.chat-header #chatPresence { text-transform: lowercase; }
+.chat-header #chatPresence.online { color: var(--success); }
+.chat-person-item:focus-visible { outline-offset: -2px; }
+
+/* Splash fallback: normal JavaScript dismissal still happens first. */
+@keyframes testimonySplashFailsafe {
+  to { opacity: 0; visibility: hidden; pointer-events: none; }
+}
+#splashScreen {
+  animation: testimonySplashFailsafe .6s ease 4s forwards;
+}
+
+@media (max-width: 760px) {
+  .chat-person-meta { gap: 3px; }
+  .chat-person-item .online-dot { left: 35px; bottom: 7px; }
+  .message-row { max-width: 88%; }
+  .chat-active { min-height: 470px; }
+}
