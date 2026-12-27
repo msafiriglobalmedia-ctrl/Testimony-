@@ -367,3 +367,70 @@ html[data-theme="dark"] .ethics { background: #3b2d55; color: #d2baff; }
     }
 
 }
+.auth-section {
+    width: 100%;
+    padding: 35px 15px;
+    display: flex;
+    justify-content: center;
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 420px;
+    padding: 28px;
+    border-radius: 16px;
+    background: var(--card-bg, #ffffff);
+    color: var(--text-color, #172033);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+}
+
+.auth-card h2,
+.auth-card h3 {
+    text-align: center;
+}
+
+.auth-tabs {
+    display: flex;
+    gap: 10px;
+    margin: 22px 0;
+}
+
+.auth-tabs button,
+.auth-card form button,
+#logoutButton {
+    padding: 12px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    background: #1769e0;
+    color: white;
+    font-weight: 600;
+}
+
+.auth-tabs button {
+    flex: 1;
+}
+
+.auth-card form input {
+    width: 100%;
+    padding: 13px;
+    margin: 9px 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    box-sizing: border-box;
+}
+
+.auth-card form button {
+    width: 100%;
+    margin-top: 12px;
+}
+
+#authStatus {
+    text-align: center;
+    min-height: 20px;
+    font-size: 14px;
+}
+
+.auth-card [hidden] {
+    display: none !important;
+}
