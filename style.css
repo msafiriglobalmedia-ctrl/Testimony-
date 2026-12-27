@@ -177,3 +177,64 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{
   .message-row { max-width: 88%; }
   .chat-active { min-height: 470px; }
 }
+/* TESTIMONY — Premium Audio & Video Call Buttons */
+
+.call-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 17px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform .2s ease,
+              background .2s ease,
+              border-color .2s ease;
+}
+
+.call-action-button:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}
+
+.call-action-button:active {
+  transform: scale(.96);
+}
+
+.call-action-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.call-action-icon svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+#voiceCallButton .call-action-icon {
+  color: #35d39a;
+}
+
+#videoCallButton .call-action-icon {
+  color: #4d9bff;
+}
+
+.call-action-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  .call-action-button {
+    padding: 10px 12px;
+    gap: 7px;
+  }
+}
