@@ -26,6 +26,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+import bcrypt
+from argon2 import PasswordHasher
+
+ARGON2_HASHER = PasswordHasher()
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -369,6 +373,26 @@ def verify_password(password: str, stored: str) -> bool:
     """Verify current scrypt hashes and common earlier salt:hash formats."""
     if not stored:
         return False
+            # Support legacy Argon2 password hashes
+    if stored.startswith("$argon2"):
+        try:
+            return ARGON2_HASHER.verify(stored, password)
+        except Exception:
+            return False
+
+    # Support legacy bcrypt password hashes
+    if stored.startswith(("$2a$", "$2b$", "$2y$")):
+        try:
+            bcrypt_hash = stored
+            if stored.startswith("$2y$"):
+                bcrypt_hash = "$2b$" + stored[4:]
+
+            return bcrypt.checkpw(
+                password.encode("utf-8"),
+                bcrypt_hash.encode("utf-8")
+            )
+        except Exception:
+            return False
     try:
         parts = stored.split("$")
         if len(parts) == 3 and parts[0].lower() == "scrypt":
