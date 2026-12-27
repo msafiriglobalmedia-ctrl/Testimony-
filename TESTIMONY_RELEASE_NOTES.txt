@@ -1,0 +1,57 @@
+TESTIMONY — CONNECT BEYOND
+Frontend release: 0.8.0
+Backend release: 1.1.0
+
+FILES
+- index.html       Main application layout and four-button bottom navigation
+- style.css        Responsive dark/light interface and profile/chat/media styling
+- app.js           Frontend controller, profile upload, saved library, feed, discovery,
+                   chat, typing/presence and WebRTC call signalling
+- main.py          FastAPI backend, SQLite database, authentication, profiles,
+                   avatar/media upload, posts, likes, saved content, direct messages,
+                   WebSocket signalling, AI Council prototype and ambient piano route
+- requirements.txt Python dependencies
+
+INSTALLATION
+1. Make backups of the current main.py, index.html, style.css, app.js,
+   requirements.txt and the existing database directory.
+2. Replace the project files with the files in this release.
+3. Keep the existing ambient piano MP3 in the repository root or put it in
+   assets/audio/. Supported names include:
+   testimony_connect_beyond_ambient.mp3
+   testimony_connect_beyond_ambient (7).mp3
+4. Install dependencies:
+   pip install -r requirements.txt
+5. Check the Python syntax:
+   python -m py_compile main.py
+6. Render build command:
+   pip install -r requirements.txt
+7. Render start command:
+   uvicorn main:app --host 0.0.0.0 --port $PORT
+
+RENDER STORAGE
+The database and uploaded avatars/post media are stored under TESTIMONY_DATA_DIR.
+For persistent storage, attach a Render persistent disk and set TESTIMONY_DATA_DIR
+and the disk mount path to the same directory. Back up the existing database before
+mounting a new empty disk over an existing database directory; mounting a disk over
+an existing path can hide the old files.
+Set TESTIMONY_COOKIE_SECURE=true when the app is served over HTTPS.
+
+FEATURE STATUS
+- Working backend APIs: register/login/logout, session check, profile update,
+  avatar upload, text/photo/video/audio posts, likes, save/unsave posts and reels,
+  saved library, direct messages, chat history, user search and health.
+- Real-time chat: WebSocket delivery, online presence and typing events. Presence
+  is stored in the running process; it is not shared between multiple instances.
+- Voice/video: browser WebRTC signalling is included with a public STUN server.
+  A TURN relay must be configured for reliable calls across restrictive networks.
+- AI Council: rule-based prototype only; not a live LLM integration.
+- Stories/Live/Spaces, Knowledge, Marketplace, World/Maps, Studio, Reality Lab,
+  Communities, Channels, Academy and Collaborate are represented in the Discovery
+  UI but are marked as in development until their services are implemented.
+
+IMPORTANT
+- This is an integrated release candidate, not a claim of production certification.
+- Use HTTPS for deployed sessions and camera/microphone permissions.
+- Keep backups of the SQLite database and the uploads directory together.
+- Do not commit production secrets to GitHub.
