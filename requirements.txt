@@ -1,3 +1,5 @@
 fastapi
 uvicorn[standard]
 python-multipart
+bcrypt
+argon2-cffi
