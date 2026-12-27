@@ -1,24 +1,33 @@
-TESTIMONY UI REFRESH — CONNECT BEYOND
+TESTIMONY — CONNECT CHAT UPGRADE
 
-Files included:
-- index.html: clean interface, no hard-coded sample people/posts, animated splash screen and theme toggle.
-- style.css: new responsive design and full light/dark theme styling.
-- app.js: frontend controller connected to the existing FastAPI endpoints.
+Files:
+- chat_upgrade.js
+- chat_upgrade.css
 
-INSTALLATION:
-1. Back up your current index.html, style.css and app.js.
-2. Replace those three files in the TESTIMONY repository with these versions.
-3. In main.py, change the PostCreate author default from "Msafiri" to "Community Member" (the frontend now sends this generic label too).
-4. Keep your existing requirements.txt and the rest of main.py.
-5. Commit and push:
-   git add index.html style.css app.js main.py
-   git commit -m "Refresh TESTIMONY UI with Connect Beyond branding and theme switch"
-   git push origin main
-6. Let Render deploy the new commit, then open https://testimony-u7ss.onrender.com and refresh.
+These are safe, targeted overrides for the app.js and style.css versions
+provided in the conversation. They do not replace main.py or index.html.
 
-IMPORTANT:
-- The UI uses the existing API endpoints: GET /api/posts, POST /api/posts,
-  POST /api/posts/{post_id}/like, POST /api/council and GET /api/health.
-- Existing database records are not deleted. The hard-coded sample cards are removed.
-- The AI Council still returns the rule-based prototype responses from main.py.
-- The Light/Dark preference is saved in this browser using localStorage.
+INSTALLATION
+1. Make a backup copy of app.js and style.css.
+2. Open chat_upgrade.js, copy ALL its contents, and paste them at the VERY
+   END of your existing app.js. Do not remove the original app.js code.
+3. Open chat_upgrade.css, copy ALL its contents, and paste them at the VERY
+   END of your existing style.css. Do not remove the original CSS.
+4. Save both files, commit/push them to GitHub, and allow Render to deploy.
+5. Open the website and hard-refresh with Ctrl+F5.
+
+WHAT THIS PATCH CHANGES
+- Fixes typing indicator input handling.
+- Sends text messages through the persistent REST endpoint so the browser
+  receives a server acknowledgement even when WebSocket messaging is active.
+- Prevents duplicate messages when the REST response and WebSocket echo race.
+- Syncs people already online when a WebSocket reconnects.
+- Improves active conversation state, timestamps, unread badges and chat list.
+- Shows Sent / Seen status and refreshes history when the other person reads.
+- Preserves existing auth, posts, profile, music, AI Council and WebRTC functions.
+
+IMPORTANT
+This patch does not add media attachments or voice-note recording. The current
+HTML composer and backend message model only support text messages. Voice/video
+call signalling remains the existing prototype; reliable calls across networks
+may still require TURN configuration.
