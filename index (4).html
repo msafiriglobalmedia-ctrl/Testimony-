@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#081126">
+  <meta name="description" content="TESTIMONY — Connect Beyond. Stories, ideas, knowledge and communication.">
+  <title>TESTIMONY — Connect Beyond</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div id="splashScreen" class="splash-screen" aria-label="TESTIMONY loading">
+    <div class="splash-orbit orbit-a"></div><div class="splash-orbit orbit-b"></div>
+    <div class="splash-mark">T</div>
+    <div class="splash-word">TESTIMONY</div>
+    <div class="splash-tag">CONNECT BEYOND</div>
+    <div class="splash-progress"><span></span></div>
+    <small>STORIES · IDEAS · CONNECTION</small>
+  </div>
+
+  <audio id="backgroundMusic" src="/audio/ambient.mp3" preload="none" loop></audio>
+
+  <header class="topbar">
+    <a class="brand" href="#home" data-page="home" aria-label="TESTIMONY Home">
+      <span class="brand-symbol">T</span>
+      <span class="brand-copy"><strong>TESTIMONY</strong><small>CONNECT BEYOND</small></span>
+    </a>
+    <label class="global-search"><span>⌕</span><input id="globalSearch" type="search" placeholder="Search people, ideas and posts"><kbd>↵</kbd></label>
+    <div class="top-actions">
+      <button class="icon-button" id="musicToggle" type="button" aria-label="Enable background music">♫</button>
+      <button class="icon-button" id="themeToggle" type="button" aria-label="Toggle theme" aria-pressed="true"><span id="themeIcon">☀</span></button>
+      <button class="account-button" id="accountButton" type="button"><span class="mini-avatar" id="headerAvatar">T</span><span id="accountButtonLabel">Sign in</span></button>
+    </div>
+  </header>
+
+  <div class="app-layout">
+    <aside class="sidebar">
+      <div class="sidebar-profile">
+        <div class="profile-avatar small" id="sidebarAvatar">T</div>
+        <div class="sidebar-profile-copy"><strong id="sidebarName">Welcome</strong><small id="sidebarHandle">Your community space</small></div>
+      </div>
+      <div class="side-label">YOUR SPACE</div>
+      <nav class="side-nav" aria-label="Primary navigation">
+        <button class="side-link active" type="button" data-page="home"><span>⌂</span>Home</button>
+        <button class="side-link" type="button" data-page="discovery"><span>◎</span>Discovery</button>
+        <button class="side-link" type="button" data-page="chats"><span>◌</span>Chats <i id="chatUnreadBadge" class="nav-badge" hidden>0</i></button>
+        <button class="side-link" type="button" data-page="profile"><span>♙</span>Profile</button>
+      </nav>
+      <div class="side-label">EXPLORE TESTIMONY</div>
+      <div class="module-shortcuts">
+        <button type="button" data-discovery="ai"><span class="shortcut-icon violet">✧</span>AI Council</button>
+        <button type="button" data-discovery="media"><span class="shortcut-icon pink">▶</span>Media & Reels</button>
+        <button type="button" data-discovery="knowledge"><span class="shortcut-icon cyan">▤</span>Knowledge</button>
+        <button type="button" data-discovery="market"><span class="shortcut-icon orange">◇</span>Marketplace</button>
+        <button type="button" data-discovery="world"><span class="shortcut-icon green">◎</span>World</button>
+        <button type="button" data-discovery="tools"><span class="shortcut-icon blue">⌘</span>Tools & Studio</button>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="sidebar-note"><strong>Connect Beyond</strong><p>One space for people, knowledge, creativity and meaningful conversations.</p></div>
+        <small>TESTIMONY MEDIA · v1.1</small>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <!-- HOME -->
+      <section class="page active" id="page-home" aria-labelledby="homeTitle">
+        <div class="welcome-banner">
+          <div><p class="eyebrow">YOUR COMMUNITY. YOUR SPACE.</p><h1 id="homeTitle">Ideas bring us together.</h1><p>Share a story, discover perspectives and connect beyond boundaries.</p></div>
+          <div class="welcome-art"><span class="art-orbit"></span><span class="art-letter">T</span><span class="art-caption">CONNECT<br>BEYOND</span></div>
+        </div>
+
+        <div class="stories-card">
+          <div class="section-heading"><div><p class="eyebrow">MOMENTS</p><h2>Stories</h2></div><span class="soft-chip">SHORT UPDATES</span></div>
+          <div class="stories-row">
+            <button class="story-item story-add" id="storyComingSoon" type="button"><span class="story-ring add-ring">＋</span><small>My story</small></button>
+            <div class="story-empty"><span>✦</span><div><strong>Your story space</strong><small>Stories are part of the next media release.</small></div></div>
+          </div>
+        </div>
+
+        <div class="composer-card" id="composerCard">
+          <div class="section-heading"><div><p class="eyebrow">CREATE SOMETHING</p><h2>Share a story</h2></div><span class="soft-chip">COMMUNITY POST</span></div>
+          <form id="postForm">
+            <div class="composer-author"><div class="profile-avatar tiny" id="composerAvatar">T</div><span id="composerName">Community member</span></div>
+            <label class="sr-only" for="postText">Write a story</label>
+            <textarea id="postText" name="content" maxlength="2000" placeholder="What would you like to share with the community?" required></textarea>
+            <div id="postMediaPreview" class="media-preview" hidden></div>
+            <div class="composer-footer"><label class="upload-control" for="postMedia">▧ <span>Photo / Video</span></label><input id="postMedia" name="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/mp4,audio/wav" hidden><span class="composer-hint">Your perspective matters.</span><button class="primary-button" type="submit">Publish story <span>→</span></button></div>
+            <p id="postFormStatus" class="form-status" role="status"></p>
+          </form>
+        </div>
+
+        <div class="feed-section" id="feedSection">
+          <div class="feed-heading"><div><p class="eyebrow">EXPLORE THE COMMUNITY</p><h2>Community feed</h2><p>Fresh perspectives shared by the community.</p></div><label class="feed-search"><span>⌕</span><input id="feedSearch" type="search" placeholder="Search stories..."></label></div>
+          <div id="postsContainer" class="posts-container" aria-live="polite"><div class="empty-state">Loading community stories...</div></div>
+        </div>
+      </section>
+
+      <!-- DISCOVERY -->
+      <section class="page" id="page-discovery" aria-labelledby="discoveryTitle">
+        <div class="page-heading"><p class="eyebrow">EXPLORE THE PLATFORM</p><h1 id="discoveryTitle">Discover more.</h1><p>Find people, explore knowledge, create media and learn through the TESTIMONY ecosystem.</p></div>
+        <div class="discovery-grid">
+          <button class="discovery-card card-violet" type="button" data-module="ai"><span class="discovery-icon">✧</span><strong>AI Council</strong><small>Strategist · Researcher · Engineer · Ethics</small><b>Explore <span>→</span></b></button>
+          <button class="discovery-card card-pink" type="button" data-module="media"><span class="discovery-icon">▶</span><strong>Media & Reels</strong><small>Videos, photos and saved moments</small><b>Explore <span>→</span></b></button>
+          <button class="discovery-card card-cyan" type="button" data-module="knowledge"><span class="discovery-icon">▤</span><strong>Knowledge</strong><small>Learning resources and research</small><b>Explore <span>→</span></b></button>
+          <button class="discovery-card card-orange" type="button" data-module="market"><span class="discovery-icon">◇</span><strong>Marketplace</strong><small>Products, services and digital ideas</small><b>Explore <span>→</span></b></button>
+          <button class="discovery-card card-green" type="button" data-module="world"><span class="discovery-icon">◎</span><strong>World</strong><small>Places, maps and community discovery</small><b>Explore <span>→</span></b></button>
+          <button class="discovery-card card-blue" type="button" data-module="tools"><span class="discovery-icon">⌘</span><strong>Studio & Tools</strong><small>Creative and productivity workspace</small><b>Explore <span>→</span></b></button>
+        </div>
+
+        <section class="module-panel" id="module-ai">
+          <div class="section-heading"><div><p class="eyebrow">INTELLIGENCE CENTER</p><h2>TESTIMONY AI COUNCIL</h2></div><span class="soft-chip">PROTOTYPE MODE</span></div>
+          <p class="muted-text">Explore a question through four thinking perspectives. The current Council response is a rule-based demonstration, not a live AI model.</p>
+          <div class="council-members"><div><b>ST</b><span><strong>Strategist AI</strong><small>Planning and direction</small></span></div><div><b>RE</b><span><strong>Researcher AI</strong><small>Evidence and analysis</small></span></div><div><b>EN</b><span><strong>Engineer AI</strong><small>Technical solutions</small></span></div><div><b>ET</b><span><strong>Ethics AI</strong><small>Safety and responsibility</small></span></div></div>
+          <form id="councilForm" class="council-form"><label for="councilQuestion">Consult the Council</label><textarea id="councilQuestion" maxlength="4000" placeholder="Enter an idea, question or challenge..." required></textarea><button class="primary-button" type="submit">Ask AI Council ✧</button><p id="councilStatus" class="form-status" role="status"></p></form>
+          <div id="councilOutput" class="council-output" aria-live="polite"><div class="empty-state">Your Council session will appear here.</div></div>
+        </section>
+
+        <section class="module-panel" id="module-people">
+          <div class="section-heading"><div><p class="eyebrow">COMMUNITY</p><h2>Find people</h2></div></div>
+          <label class="feed-search people-search"><span>⌕</span><input id="peopleSearch" type="search" placeholder="Search by name or username"></label>
+          <div id="peopleResults" class="people-grid"><div class="empty-state">Search for members to connect with.</div></div>
+        </section>
+
+        <section class="module-panel" id="module-media">
+          <div class="section-heading"><div><p class="eyebrow">WATCH & CREATE</p><h2>Media & Reels</h2></div><button class="text-button" type="button" data-page="home">Create a post →</button></div>
+          <p class="muted-text">Video posts shared by the community appear here. Save videos to find them later in your Profile.</p>
+          <div id="reelsContainer" class="reels-grid"><div class="empty-state">No video posts yet.</div></div>
+        </section>
+
+        <section class="module-panel module-coming" id="module-knowledge"><span class="module-large-icon">▤</span><div><h2>Knowledge</h2><p>Courses, notes, learning collections and research resources are planned for this space.</p></div><span class="soft-chip">IN DEVELOPMENT</span></section>
+        <section class="module-panel module-coming" id="module-market"><span class="module-large-icon">◇</span><div><h2>Marketplace</h2><p>Products, services and digital listings will appear here when seller and listing services are connected.</p></div><span class="soft-chip">IN DEVELOPMENT</span></section>
+        <section class="module-panel module-coming" id="module-world"><span class="module-large-icon">◎</span><div><h2>World</h2><p>Places, maps, local discovery and routes are planned for a future release.</p></div><span class="soft-chip">IN DEVELOPMENT</span></section>
+        <section class="module-panel module-coming" id="module-tools"><span class="module-large-icon">⌘</span><div><h2>Studio & Tools</h2><p>Image and video creation, document tools, Reality Lab, Communities, Channels, Academy and Collaborate will grow here.</p></div><span class="soft-chip">IN DEVELOPMENT</span></section>
+      </section>
+
+      <!-- CHATS -->
+      <section class="page" id="page-chats" aria-labelledby="chatsTitle">
+        <div class="page-heading compact-heading"><p class="eyebrow">TESTIMONY CONNECT</p><h1 id="chatsTitle">Your conversations.</h1><p>Private messages, online presence and typing indicators.</p></div>
+        <div class="chat-workspace">
+          <aside class="chat-sidebar"><div class="chat-sidebar-top"><h2>Chats</h2><button id="newChatButton" class="text-button" type="button">＋ New</button></div><label class="feed-search chat-search"><span>⌕</span><input id="chatSearch" type="search" placeholder="Search chats"></label><div id="chatList" class="chat-list"><div class="empty-state">Sign in to load your conversations.</div></div><div class="people-search-area"><label for="chatPeopleSearch">Start a conversation</label><input id="chatPeopleSearch" type="search" placeholder="Search members"><div id="chatPeopleResults" class="chat-people-results"></div></div></aside>
+          <section class="chat-conversation"><div class="chat-empty" id="chatEmpty"><span>◌</span><h2>Your messages live here</h2><p>Choose a conversation or find a member to start chatting.</p></div>
+            <div id="chatActive" class="chat-active" hidden>
+              <header class="chat-header"><div class="chat-person"><div id="chatHeaderAvatar" class="profile-avatar tiny">T</div><div><strong id="chatHeaderName">Member</strong><small id="chatPresence">offline</small></div></div><div class="chat-header-actions"><button id="voiceCallButton" class="icon-button" type="button" title="Voice call" aria-label="Voice call">☎</button><button id="videoCallButton" class="icon-button" type="button" title="Video call" aria-label="Video call">▣</button></div></header>
+              <div id="chatMessages" class="chat-messages" aria-live="polite"></div><div id="typingIndicator" class="typing-indicator" aria-live="polite"></div>
+              <form id="chatForm" class="chat-compose"><input id="chatMessageInput" type="text" maxlength="4000" autocomplete="off" placeholder="Write a message..." required><button class="primary-button" type="submit" aria-label="Send message">Send ↑</button></form>
+              <p id="chatStatus" class="form-status"></p>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- PROFILE -->
+      <section class="page" id="page-profile" aria-labelledby="profilePageTitle">
+        <div class="page-heading"><p class="eyebrow">YOUR IDENTITY</p><h1 id="profilePageTitle">Your profile.</h1><p>Manage your picture, name, username, bio and saved media.</p></div>
+        <section class="profile-card" id="profileCard">
+          <div class="profile-cover"></div>
+          <div class="profile-main"><div id="profileAvatar" class="profile-avatar large">T</div><div class="profile-identity"><h2 id="profileName">Your name</h2><p id="profileUsername" class="muted-text">@username</p><p id="profileBio" class="profile-bio">Tell the community a little about yourself.</p></div><span id="profileAccountStatus" class="soft-chip">GUEST</span><button id="logoutButton" class="text-button" type="button">Sign out</button></div>
+          <div class="profile-stats"><div><strong id="profilePostCount">0</strong><span>Posts</span></div><div><strong id="profileSavedCount">0</strong><span>Saved</span></div><div><strong id="profileJoined">—</strong><span>Member since</span></div></div>
+        </section>
+
+        <section class="module-panel profile-editor">
+          <div class="section-heading"><div><p class="eyebrow">PROFILE SETTINGS</p><h2>Edit your information</h2></div></div>
+          <form id="profileForm" class="profile-form">
+            <div class="avatar-edit-row"><div id="profileEditAvatar" class="profile-avatar medium">T</div><div><label class="upload-control" for="profilePictureInput">▧ Change profile picture</label><input id="profilePictureInput" type="file" accept="image/jpeg,image/png,image/webp" hidden><small>JPG, PNG or WebP · Maximum 2 MB</small><p id="avatarUploadStatus" class="form-status" role="status"></p></div></div>
+            <label>Display name<input id="profileDisplayName" type="text" maxlength="60" required placeholder="Your display name"></label>
+            <label>Username<input id="profileUsernameInput" type="text" maxlength="30" placeholder="yourusername"></label>
+            <label>Bio<textarea id="profileBioInput" maxlength="180" rows="3" placeholder="Tell people about your interests... (180 characters)"></textarea><small><span id="bioCount">0</span>/180</small></label>
+            <button class="primary-button" type="submit">Save profile changes</button><p id="profileFormStatus" class="form-status" role="status"></p>
+          </form>
+        </section>
+
+        <section class="module-panel"><div class="section-heading"><div><p class="eyebrow">YOUR LIBRARY</p><h2>Saved posts & reels</h2></div></div>
+          <div class="saved-tabs"><button class="saved-tab active" type="button" data-saved-filter="all">All saved</button><button class="saved-tab" type="button" data-saved-filter="post">Posts</button><button class="saved-tab" type="button" data-saved-filter="reel">Reels</button></div>
+          <div id="savedItemsContainer" class="saved-grid"><div class="empty-state">Sign in to see your saved library.</div></div>
+        </section>
+        <section class="module-panel"><div class="section-heading"><div><p class="eyebrow">YOUR ACTIVITY</p><h2>Your posts</h2></div></div><div id="profilePostsContainer" class="posts-container"><div class="empty-state">Your posts will appear here after sign in.</div></div></section>
+      </section>
+    </main>
+  </div>
+
+  <button id="floatingCreate" class="floating-create" type="button" aria-label="Create a post">＋</button>
+
+  <!-- Exactly four primary bottom navigation buttons, matching the Library concept. -->
+  <nav class="bottom-nav" aria-label="Bottom navigation">
+    <button type="button" data-page="home" class="bottom-link active"><span>⌂</span><small>Home</small></button>
+    <button type="button" data-page="discovery" class="bottom-link"><span>◎</span><small>Discovery</small></button>
+    <button type="button" data-page="chats" class="bottom-link"><span>◌</span><small>Chats</small></button>
+    <button type="button" data-page="profile" class="bottom-link"><span>♙</span><small>Profile</small></button>
+  </nav>
+
+  <!-- LOGIN / REGISTER -->
+  <div id="authModal" class="modal-backdrop" hidden>
+    <section class="auth-modal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+      <button id="closeAuthModal" class="modal-close" type="button" aria-label="Close">×</button>
+      <div class="auth-brand"><span class="brand-symbol">T</span><div><strong>TESTIMONY</strong><small>CONNECT BEYOND</small></div></div>
+      <p class="eyebrow">YOUR DIGITAL COMMUNITY</p><h2 id="authTitle">Welcome back.</h2><p class="muted-text">Sign in or create an account to connect.</p>
+      <div class="auth-tabs"><button id="showLogin" class="auth-tab active" type="button">Login</button><button id="showRegister" class="auth-tab" type="button">Create account</button></div>
+      <form id="loginForm" class="auth-form"><label>Email address<input id="loginEmail" type="email" autocomplete="email" required></label><label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label><button class="primary-button" type="submit">Login</button></form>
+      <form id="registerForm" class="auth-form" hidden><label>Display name<input id="registerName" type="text" maxlength="60" autocomplete="name" required></label><label>Email address<input id="registerEmail" type="email" autocomplete="email" required></label><label>Password<input id="registerPassword" type="password" minlength="8" autocomplete="new-password" required></label><button class="primary-button" type="submit">Create account</button></form>
+      <p id="authStatus" class="form-status" role="status"></p>
+    </section>
+  </div>
+
+  <!-- VOICE / VIDEO CALL WINDOW -->
+  <div id="callModal" class="modal-backdrop" hidden>
+    <section class="call-modal" role="dialog" aria-modal="true" aria-labelledby="callTitle">
+      <div class="call-modal-head"><div><p class="eyebrow">TESTIMONY CONNECT</p><h2 id="callTitle">Call</h2><p id="callState" class="muted-text">Waiting for connection...</p></div><button id="declineCallButton" class="call-end" type="button">End</button></div>
+      <div class="call-video-stage"><video id="remoteVideo" autoplay playsinline></video><video id="localVideo" autoplay muted playsinline></video><div id="callAudioOnly" class="call-audio-only">◌</div></div>
+      <div class="call-controls"><button id="muteCallButton" class="icon-button" type="button">Mic on</button><button id="cameraCallButton" class="icon-button" type="button">Camera on</button><button id="acceptCallButton" class="primary-button" type="button" hidden>Accept call</button></div>
+      <p class="call-note">Calls use browser media permissions and peer-to-peer WebRTC. A TURN relay is needed for reliable connections across all networks.</p>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
