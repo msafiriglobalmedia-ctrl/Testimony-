@@ -553,11 +553,57 @@ async def register(payload: RegisterPayload, request: Request):
 @app.post("/api/auth/login")
 async def login(payload: LoginPayload, request: Request):
     email = payload.email.strip().lower()
+
     with db_connection() as db:
         row = db.execute(
             "SELECT * FROM users WHERE lower(email)=lower(?) LIMIT 1",
             (email,),
         ).fetchone()
+
+    if row is None:
+        print("AUTH_DIAG: account_found=False")
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password."
+        )
+
+    stored = str(row["password_hash"] or "")
+
+    if stored.startswith("$argon2"):
+        scheme = "argon2"
+    elif stored.startswith(("$2a$", "$2b$", "$2y$")):
+        scheme = "bcrypt"
+    elif stored.startswith("scrypt$"):
+        scheme = "scrypt"
+    elif stored.startswith("$pbkdf2"):
+        scheme = "pbkdf2"
+    elif ":" in stored:
+        scheme = "salt-colon"
+    else:
+        scheme = "unknown"
+
+    password_ok = verify_password(payload.password, stored)
+
+    print(
+        f"AUTH_DIAG: account_found=True "
+        f"hash_scheme={scheme} "
+        f"password_verified={password_ok}"
+    )
+
+    if not password_ok:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password."
+        )
+
+    user = dict(row)
+    response = JSONResponse({
+        "message": "Login successful.",
+        "user": public_user(user),
+    })
+
+    create_session(response, request, int(user["id"]))
+    return response
 
     if row is None or not verify_password(payload.password, row["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
