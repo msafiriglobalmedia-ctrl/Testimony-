@@ -654,7 +654,7 @@ def health() -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=f"Database unavailable: {type(exc).__name__}")
 
 
-@app.get("/")
+@app.get("/", response_model=None)
 def home() -> FileResponse | dict[str, str]:
     index_file = BASE_DIR / "index.html"
     if index_file.is_file():
