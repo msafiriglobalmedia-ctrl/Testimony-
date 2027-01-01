@@ -171,6 +171,14 @@ app = FastAPI(
 )
 
 
+@app.get("/api/health")
+async def health_check():
+    return {
+        "status": "ok",
+        "service": "TESTIMONY",
+        "version": APP_VERSION
+    }
+
 # ===========================================================================
 # DATABASE HELPERS AND ADDITIVE MIGRATIONS
 # ===========================================================================
