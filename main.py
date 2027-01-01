@@ -33,6 +33,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+from fastapi.responses import FileResponse
 
 from fastapi import (
     FastAPI,
@@ -179,6 +180,17 @@ async def health_check():
         "version": APP_VERSION
     }
 
+@app.get("/", include_in_schema=False)
+async def homepage():
+    index_file = BASE_DIR / "index.html"
+
+    if not index_file.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Homepage file index.html was not found."
+        )
+
+    return FileResponse(index_file)
 # ===========================================================================
 # DATABASE HELPERS AND ADDITIVE MIGRATIONS
 # ===========================================================================
