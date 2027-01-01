@@ -213,6 +213,21 @@ async def homepage():
         )
 
     return FileResponse(index_file)
+
+@app.get("/app.js", include_in_schema=False)
+async def serve_app_js():
+    js_file = BASE_DIR / "app.js"
+
+    if not js_file.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="app.js file not found."
+        )
+
+    return FileResponse(
+        js_file,
+        media_type="application/javascript"
+    )
 # ===========================================================================
 # DATABASE HELPERS AND ADDITIVE MIGRATIONS
 # ===========================================================================
