@@ -171,6 +171,28 @@ app = FastAPI(
     description="TESTIMONY social platform backend.",
 )
 
+@app.get("/style.css", include_in_schema=False)
+@app.get("/styles.css", include_in_schema=False)
+async def serve_stylesheet():
+    css_files = [
+        BASE_DIR / "style.css",
+        BASE_DIR / "styles.css",
+        BASE_DIR / "static" / "style.css",
+        BASE_DIR / "static" / "styles.css",
+    ]
+
+    for css_file in css_files:
+        if css_file.is_file():
+            return FileResponse(
+                css_file,
+                media_type="text/css"
+            )
+
+    raise HTTPException(
+        status_code=404,
+        detail="CSS file not found. Check that style.css exists."
+    )
+
 
 @app.get("/api/health")
 async def health_check():
